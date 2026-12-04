@@ -1,0 +1,20 @@
+[versions]
+agp = "9.2.1"
+kotlin = "2.3.21"
+xposed-api = "102.0.0"
+xposed-service = "102.0.0"
+coui = "2.1.0"
+activity-compose = "1.13.0"
+androidx-core = "1.18.0"
+
+[plugins]
+agp-app = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
+[libraries]
+libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "xposed-api" }
+libxposed-service = { group = "io.github.libxposed", name = "service", version.ref = "xposed-service" }
+coui-ui = { group = "io.github.suqi8.coui.kmp", name = "coui-ui-android", version.ref = "coui" }
+coui-blur = { group = "io.github.suqi8.coui.kmp", name = "coui-blur-android", version.ref = "coui" }
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
+androidx-core = { group = "androidx.core", name = "core", version.ref = "androidx-core" }

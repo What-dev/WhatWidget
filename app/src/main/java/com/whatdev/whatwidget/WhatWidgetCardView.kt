@@ -1,0 +1,2069 @@
+package com.whatdev.whatwidget
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.graphics.Typeface
+import android.view.animation.AccelerateDecelerateInterpolator
+import java.util.Calendar
+import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.asin
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.TextView
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** A background drawable that owns native SurfaceFlinger resources and must be released. */
+interface ReleasableDrawable {
+    fun release()
+}
+
+/**
+ * Lock screen card view used for every [WidgetKind], rendered both inside ColorOS host processes
+ * (`com.android.systemui`, `com.oplus.wallpapers`) and as a live preview inside WhatWidget.
+ *
+ * Built purely in code because host processes cannot inflate layouts or drawables from our APK.
+ */
+@SuppressLint("ViewConstructor")
+class WhatWidgetCardView(
+    context: Context,
+    val kind: WidgetKind,
+    private val preferences: SharedPreferences? = null,
+    private val isAod: Boolean = false,
+    private val systemBackground: ((target: View, appearance: WidgetAppearance) -> Drawable?)? = null,
+) : FrameLayout(context) {
+    private val density = resources.displayMetrics.density
+    private val textView: TextView?
+    private val flashlightView: FlashlightGlyphView?
+    private val temperatureView: TemperatureGaugeView?
+    private val windView: WindSpeedView?
+    private val sunPathView: SunPathView?
+    private val sunMapView: SunMapView?
+    private var state = WhatWidgetSettings.read(preferences)
+    private var materialLayer: View? = null
+    private var backgroundAttempts = 0
+    private var registered = false
+    private var attachHooks: (() -> (() -> Unit))? = null
+    private var detachCleanup: (() -> Unit)? = null
+
+    private val retryBackground = Runnable { updateBackground() }
+    private val refreshPreferences = Runnable {
+        if (isAttachedToWindow) render(WhatWidgetSettings.read(preferences))
+    }
+
+    // Held as a strong reference: SharedPreferences stores listeners weakly.
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        removeCallbacks(refreshPreferences)
+        post(refreshPreferences)
+    }
+
+    init {
+        layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
+        clipChildren = false
+        clipToPadding = false
+        // ColorOS lock screen and picker already clip cards to their smooth outline;
+        // only the standalone in-app preview clips itself.
+        if (systemBackground == null) {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadius(view, currentShape()))
+                }
+            }
+            clipToOutline = true
+        }
+
+        when (kind) {
+            WidgetKind.FLASHLIGHT -> {
+                textView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                flashlightView = FlashlightGlyphView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+            WidgetKind.TEXT -> {
+                flashlightView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                textView = TextView(context).apply {
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    maxLines = 3
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    val horizontal = (12 * density).roundToInt()
+                    val vertical = (6 * density).roundToInt()
+                    setPaddingRelative(horizontal, vertical, horizontal, vertical)
+                    setAutoSizeTextTypeUniformWithConfiguration(11, 22, 1, TypedValue.COMPLEX_UNIT_SP)
+                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                }.also { addView(it, LayoutParams(MATCH, MATCH)) }
+            }
+            WidgetKind.TEMPERATURE -> {
+                textView = null
+                flashlightView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                temperatureView = TemperatureGaugeView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+            WidgetKind.WIND_RING,
+            WidgetKind.WIND_COMET,
+            WidgetKind.WIND_BEZEL,
+            -> {
+                textView = null
+                flashlightView = null
+                temperatureView = null
+                sunPathView = null
+                sunMapView = null
+                windView = WindSpeedView(context, isAod, kind).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+            WidgetKind.SUN_PATH -> {
+                textView = null
+                flashlightView = null
+                temperatureView = null
+                windView = null
+                sunMapView = null
+                sunPathView = SunPathView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+            WidgetKind.SUN_MAP -> {
+                textView = null
+                flashlightView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = SunMapView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+        }
+
+        applyForeground()
+        applyText()
+        if (systemBackground == null) updateBackground()
+    }
+
+    /** Registers a lifecycle callback invoked on attach; its returned lambda runs on detach. */
+    fun bindAttachLifecycle(onAttach: () -> (() -> Unit)) {
+        attachHooks = onAttach
+        if (isAttachedToWindow && detachCleanup == null) {
+            detachCleanup = runCatching { onAttach() }.getOrNull()
+        }
+    }
+
+    /** Updates the visual ON/OFF and brightness-level state of the flashlight widget. */
+    fun setTorchState(on: Boolean, level: Int = 1, maxLevel: Int = 1) {
+        val view = flashlightView ?: return
+        view.setTorchState(on, level, maxLevel)
+        contentDescription = when {
+            !on -> "${kind.label}, Off"
+            maxLevel > 1 -> "${kind.label}, On, level $level of $maxLevel"
+            else -> "${kind.label}, On"
+        }
+    }
+
+    fun isTorchOn(): Boolean = flashlightView?.isTorchOn() == true
+
+    /** Updates the live weather data rendered by the 1×1 Temperature and Wind complications. */
+    fun setWeather(snapshot: WeatherSnapshot?) {
+        temperatureView?.let { view ->
+            view.setWeather(snapshot)
+            contentDescription = if (snapshot == null) {
+                kind.label
+            } else {
+                val unit = state.temperatureUnit
+                "${unit.convertFromCelsius(snapshot.currentC)}${unit.label}, low ${unit.convertFromCelsius(snapshot.lowC)}, high ${unit.convertFromCelsius(snapshot.highC)}"
+            }
+        }
+        windView?.let { view ->
+            view.setWeather(snapshot)
+            contentDescription = if (snapshot == null) {
+                kind.label
+            } else {
+                val unit = state.windUnit
+                "Wind ${unit.convertFromKmh(snapshot.windSpeedKmh)} ${unit.label}"
+            }
+        }
+        sunPathView?.let { view ->
+            view.setWeather(snapshot)
+            contentDescription = kind.label
+        }
+        sunMapView?.let { view ->
+            view.setWeather(snapshot)
+            contentDescription = kind.label
+        }
+    }
+
+    fun currentShape(): CardShape = state.effectiveAppearance(kind).shape
+
+    fun render(newState: WhatWidgetSettings) {
+        val oldAppearance = state.effectiveAppearance(kind)
+        val newAppearance = newState.effectiveAppearance(kind)
+        val shapeChanged = oldAppearance.shape != newAppearance.shape
+        val backgroundChanged =
+            shapeChanged ||
+                oldAppearance.backgroundMode != newAppearance.backgroundMode ||
+                oldAppearance.contourGlow != newAppearance.contourGlow ||
+                oldAppearance.solidBackgroundColor != newAppearance.solidBackgroundColor
+        state = newState
+        applyForeground()
+        applyText()
+        if (shapeChanged) {
+            invalidateOutline()
+            invalidateHostOutlines()
+        }
+        if (backgroundChanged) {
+            removeMaterialLayer()
+            invalidateBackground()
+        }
+    }
+
+    private fun invalidateHostOutlines() {
+        var current = parent
+        var depth = 0
+        while (current is View && depth < 4) {
+            current.invalidateOutline()
+            if (current is ViewGroup) {
+                for (i in 0 until current.childCount) {
+                    val sibling = current.getChildAt(i)
+                    if (sibling !== this) sibling.invalidateOutline()
+                }
+            }
+            current = current.parent
+            depth++
+        }
+    }
+
+    private fun applyForeground() {
+        val appearance = state.effectiveAppearance(kind)
+        val customColor = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
+        textView?.setTextColor(
+            when {
+                customColor != null && isAod -> dimColor(customColor, 0.78f)
+                customColor != null -> customColor
+                isAod -> 0xD9FFFFFF.toInt()
+                else -> Color.WHITE
+            },
+        )
+        flashlightView?.setCustomForeground(customColor)
+        flashlightView?.setShape(appearance.shape)
+        temperatureView?.setStyle(
+            customForeground = customColor,
+            unit = state.temperatureUnit,
+            showDegree = state.temperatureShowDegree,
+            gaugeColorMode = state.temperatureGaugeColor,
+        )
+        windView?.setStyle(
+            customForeground = customColor,
+            unit = state.windUnit,
+            accentColorMode = state.windArrowColor,
+            ringColorMode = state.windRingColorMode,
+            ringCustomColor = state.windRingCustomColor,
+        )
+        sunPathView?.setStyle(
+            shape = appearance.shape,
+            customForeground = customColor,
+            showSky = state.sunPathShowSky,
+            circularSky = state.sunPathCircularSky,
+            showTime = state.sunPathShowTime,
+            waveColor = if (state.sunPathCustomWaveColor) state.sunPathWaveColor else null,
+            dotColor = if (state.sunPathCustomDotColor) state.sunPathDotColor else null,
+            timeColor = if (state.sunPathCustomTimeColor) state.sunPathTimeColor else null,
+        )
+        sunMapView?.setStyle(
+            shape = appearance.shape,
+            themeMode = state.sunMapThemeMode,
+            showLocationDot = state.sunMapShowLocationDot,
+            showSunMarker = state.sunMapShowSunMarker,
+        )
+    }
+
+    private fun applyText() {
+        val view = textView ?: return
+        val value = state.displayText()
+        if (view.text?.toString() != value) view.text = value
+        contentDescription = value
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (isClickable && !isAod) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        preferences?.let { prefs ->
+            if (!registered) {
+                registered = runCatching { prefs.registerOnSharedPreferenceChangeListener(listener) }.isSuccess
+            }
+            render(WhatWidgetSettings.read(prefs))
+        }
+        if (detachCleanup == null) {
+            attachHooks?.let { detachCleanup = runCatching { it() }.getOrNull() }
+        }
+        invalidateBackground()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(retryBackground)
+        removeCallbacks(refreshPreferences)
+        detachCleanup?.let { runCatching { it() } }
+        detachCleanup = null
+        // CRITICAL: release native SurfaceFlinger blur layers to prevent leaks.
+        materialLayer?.replaceBackground(null)
+        if (registered) {
+            runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
+            registered = false
+        }
+        super.onDetachedFromWindow()
+    }
+
+    /** Rebuilds the glass background (wallpaper colour, stroke setting, or card size changed). */
+    fun invalidateBackground() {
+        backgroundAttempts = 0
+        removeCallbacks(retryBackground)
+        updateBackground()
+    }
+
+    private fun updateBackground() {
+        val appearance = state.effectiveAppearance(kind)
+        val factory = systemBackground
+        if (factory == null) {
+            background = previewBackground(appearance)
+            return
+        }
+        if (!isAttachedToWindow) return
+
+        val target = materialLayer ?: View(context).also { layer ->
+            layer.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            layer.addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
+                if ((r - l != oldR - oldL || b - t != oldB - oldT) && v === materialLayer && isAttachedToWindow) {
+                    invalidateBackground()
+                }
+            }
+            addView(layer, 0, LayoutParams(MATCH, MATCH))
+            materialLayer = layer
+        }
+
+        if (target.width <= 0 || target.height <= 0) return
+        val material = runCatching { factory(target, appearance) }.getOrNull()
+        if (material != null) {
+            target.replaceBackground(material)
+            return
+        }
+
+        val existing = target.background
+        if (existing == null || existing is GradientDrawable) {
+            target.replaceBackground(GradientDrawable().apply {
+                setColor(FALLBACK_TINT)
+                cornerRadius = cornerRadius(target, appearance.shape)
+            })
+        }
+        if (++backgroundAttempts <= MAX_ATTEMPTS) postDelayed(retryBackground, RETRY_MS)
+    }
+
+    private fun previewBackground(appearance: WidgetAppearance): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = cornerRadius(this@WhatWidgetCardView, appearance.shape)
+        when (appearance.backgroundMode) {
+            BackgroundMode.STOCK -> {
+                setColor(0x40FFFFFF)
+                if (appearance.contourGlow) setStroke((1.3f * density).roundToInt(), 0x99FFFFFF.toInt())
+            }
+            BackgroundMode.BLUR -> setColor(0x33000000)
+            BackgroundMode.SOLID -> setColor(appearance.solidBackgroundColor)
+        }
+    }
+
+    private fun removeMaterialLayer() {
+        val layer = materialLayer ?: return
+        materialLayer = null
+        layer.replaceBackground(null)
+        removeView(layer)
+    }
+
+    private fun View.replaceBackground(drawable: Drawable?) {
+        val old = background
+        if (old === drawable) return
+        (old as? ReleasableDrawable)?.release()
+        background = drawable
+    }
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val MAX_ATTEMPTS = 12
+        private const val RETRY_MS = 250L
+        private const val FALLBACK_TINT = 0x66303030
+
+        fun cornerRadius(view: View, shape: CardShape = CardShape.DEFAULT): Float {
+            val side = min(view.width, view.height).toFloat()
+            return if (shape == CardShape.PILL) side * 0.5f else side * WhatWidgetSpec.CORNER_PERCENT / 100f
+        }
+
+        internal fun dimColor(color: Int, factor: Float): Int {
+            val a = (Color.alpha(color) * factor).roundToInt().coerceIn(0, 255)
+            return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+        }
+    }
+}
+
+/**
+ * Programmatically drawn flashlight icon for 1x1 cards. Renders cleanly inside SystemUI and
+ * Wallpapers without requiring module APK resource loading.
+ */
+@SuppressLint("ViewConstructor")
+private class FlashlightGlyphView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var torchOn = false
+    private var level = 1
+    private var maxLevel = 1
+    private var customForeground: Int? = null
+    private var shape: CardShape = CardShape.DEFAULT
+
+    private val activeOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val switchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val headPath = Path()
+    private val bodyRect = RectF()
+    private val switchRect = RectF()
+
+    fun setTorchState(on: Boolean, level: Int, maxLevel: Int) {
+        if (torchOn == on && this.level == level && this.maxLevel == maxLevel) return
+        torchOn = on
+        this.level = level.coerceAtLeast(1)
+        this.maxLevel = maxLevel.coerceAtLeast(1)
+        invalidate()
+    }
+
+    fun setCustomForeground(color: Int?) {
+        if (customForeground == color) return
+        customForeground = color
+        invalidate()
+    }
+
+    fun setShape(newShape: CardShape) {
+        if (shape == newShape) return
+        shape = newShape
+        invalidate()
+    }
+
+    fun isTorchOn(): Boolean = torchOn
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val side = min(w, h)
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val baseFg = customForeground ?: Color.WHITE
+
+        // Subtle bright highlight when the flashlight is active (skipped on AOD).
+        if (torchOn && !isAod) {
+            val radius = if (shape == CardShape.PILL) side * 0.5f else side * WhatWidgetSpec.CORNER_PERCENT / 100f
+            activeOverlayPaint.color = WhatWidgetCardView.dimColor(baseFg, 0.24f)
+            bodyRect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(bodyRect, radius, radius, activeOverlayPaint)
+        }
+
+        val iconColor = when {
+            isAod -> WhatWidgetCardView.dimColor(baseFg, 0.70f)
+            torchOn -> baseFg
+            else -> WhatWidgetCardView.dimColor(baseFg, 0.85f)
+        }
+        bodyPaint.color = iconColor
+        rayPaint.color = iconColor
+        switchPaint.color = if (torchOn && !isAod) 0xCC1C1E22.toInt() else 0x801C1E22.toInt()
+
+        val showDots = torchOn && !isAod && maxLevel in 2..6
+        val unit = side * (if (showDots) 0.44f else 0.48f)
+        val topY = cy - unit * when {
+            showDots -> 0.30f
+            torchOn && !isAod -> 0.24f
+            else -> 0.42f
+        }
+
+        // Draw beam rays above the lamp head when ON (length gently scales with brightness level).
+        if (torchOn && !isAod) {
+            val intensity = if (maxLevel > 1) (level.toFloat() / maxLevel.toFloat()).coerceIn(0.35f, 1f) else 1f
+            rayPaint.strokeWidth = unit * 0.085f
+            val rayBaseY = topY - unit * 0.14f
+            val rayLen = unit * (0.13f + 0.09f * intensity)
+            canvas.drawLine(cx, rayBaseY, cx, rayBaseY - rayLen * 1.15f, rayPaint)
+            canvas.drawLine(
+                cx - unit * 0.24f, rayBaseY + unit * 0.03f,
+                cx - unit * 0.37f, rayBaseY - rayLen * 0.85f,
+                rayPaint,
+            )
+            canvas.drawLine(
+                cx + unit * 0.24f, rayBaseY + unit * 0.03f,
+                cx + unit * 0.37f, rayBaseY - rayLen * 0.85f,
+                rayPaint,
+            )
+        }
+
+        // Lamp head cap.
+        val headHalfW = unit * 0.30f
+        val neckHalfW = unit * 0.18f
+        val capH = unit * 0.14f
+        val neckH = unit * 0.14f
+        val headBottomY = topY + capH + neckH
+        val capCorner = unit * 0.05f
+
+        headPath.reset()
+        bodyRect.set(cx - headHalfW, topY, cx + headHalfW, topY + capH)
+        headPath.addRoundRect(bodyRect, capCorner, capCorner, Path.Direction.CW)
+        canvas.drawPath(headPath, bodyPaint)
+
+        // Tapered neck.
+        headPath.reset()
+        headPath.moveTo(cx - headHalfW * 0.92f, topY + capH - unit * 0.01f)
+        headPath.lineTo(cx + headHalfW * 0.92f, topY + capH - unit * 0.01f)
+        headPath.lineTo(cx + neckHalfW, headBottomY)
+        headPath.lineTo(cx - neckHalfW, headBottomY)
+        headPath.close()
+        canvas.drawPath(headPath, bodyPaint)
+
+        // Handle body.
+        val bodyBottomY = topY + unit * 0.84f
+        val bodyCorner = unit * 0.09f
+        bodyRect.set(cx - neckHalfW, headBottomY - unit * 0.03f, cx + neckHalfW, bodyBottomY)
+        canvas.drawRoundRect(bodyRect, bodyCorner, bodyCorner, bodyPaint)
+
+        // Power switch pill.
+        val switchHalfW = unit * 0.045f
+        val switchTop = headBottomY + unit * 0.12f
+        val switchBottom = switchTop + unit * 0.17f
+        switchRect.set(cx - switchHalfW, switchTop, cx + switchHalfW, switchBottom)
+        canvas.drawRoundRect(switchRect, switchHalfW, switchHalfW, switchPaint)
+
+        // Subtle brightness level dots below the handle when multi-level torch is ON.
+        if (showDots) {
+            val dotRadius = side * 0.026f
+            val spacing = dotRadius * 3.2f
+            val totalW = (maxLevel - 1) * spacing
+            val startX = cx - totalW * 0.5f
+            val dotY = bodyBottomY + side * 0.09f
+            for (i in 1..maxLevel) {
+                dotPaint.color = if (i <= level) iconColor else WhatWidgetCardView.dimColor(baseFg, 0.30f)
+                canvas.drawCircle(startX + (i - 1) * spacing, dotY, dotRadius, dotPaint)
+            }
+        }
+    }
+}
+
+/**
+ * Programmatically drawn iOS "Open Gauge Image" circular weather complication for 1×1 cards.
+ * Displays the current temperature in the center, today's low-to-high temperature range along a
+ * 270° open arc with a range indicator dot, and a vector weather condition icon in the bottom gap.
+ */
+@SuppressLint("ViewConstructor")
+private class TemperatureGaugeView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var snapshot: WeatherSnapshot? = null
+    private var customForeground: Int? = null
+    private var unit: TemperatureUnit = TemperatureUnit.CELSIUS
+    private var showDegree: Boolean = true
+    private var gaugeColorMode: GaugeColorMode = GaugeColorMode.DEFAULT
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val gaugePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val dotHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val arcRect = RectF()
+    private val iconPath = Path()
+    private val gradientMatrix = Matrix()
+
+    fun setWeather(weather: WeatherSnapshot?) {
+        if (snapshot == weather) return
+        snapshot = weather
+        invalidate()
+    }
+
+    fun setStyle(
+        customForeground: Int?,
+        unit: TemperatureUnit,
+        showDegree: Boolean,
+        gaugeColorMode: GaugeColorMode,
+    ) {
+        if (this.customForeground == customForeground &&
+            this.unit == unit &&
+            this.showDegree == showDegree &&
+            this.gaugeColorMode == gaugeColorMode
+        ) return
+        this.customForeground = customForeground
+        this.unit = unit
+        this.showDegree = showDegree
+        this.gaugeColorMode = gaugeColorMode
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val strokeW = side * 0.088f
+        val pad = side * 0.125f + strokeW * 0.5f
+        val radius = (side * 0.5f) - pad
+        arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+
+        // Subtle background track along the 270° open arc (135° -> 405°, gap at 6 o'clock).
+        trackPaint.strokeWidth = strokeW
+        trackPaint.color = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.22f)
+        canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, trackPaint)
+
+        // Active colored gauge bar.
+        val weather = snapshot
+        gaugePaint.strokeWidth = strokeW
+        if (isAod) {
+            gaugePaint.shader = null
+            gaugePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.45f)
+        } else if (gaugeColorMode == GaugeColorMode.FOLLOW_ICON || weather == null) {
+            gaugePaint.shader = null
+            gaugePaint.color = fgColor
+        } else {
+            // Place the SweepGradient 0°/360° seam at 90° (center of the empty bottom gap)
+            // so both rounded end caps at 135° (0.125) and 405° (0.875) get pure end colors
+            // with zero seam bleed.
+            val colors = buildTempGradientColors(weather.lowC, weather.highC)
+            val positions = floatArrayOf(0f, 0.125f, 0.3125f, 0.50f, 0.6875f, 0.875f, 1f)
+            val shader = SweepGradient(cx, cy, colors, positions)
+            gradientMatrix.reset()
+            gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
+            shader.setLocalMatrix(gradientMatrix)
+            gaugePaint.color = Color.WHITE
+            gaugePaint.shader = shader
+        }
+        canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, gaugePaint)
+
+        // Overhanging white indicator dot (no dark outline, matching Wind Ring & Wind Comet).
+        if (weather != null) {
+            val span = (weather.highC - weather.lowC).toFloat()
+            val fraction = if (span <= 0.5f) 0.5f else ((weather.currentC - weather.lowC) / span).coerceIn(0f, 1f)
+            val angleRad = Math.toRadians((START_ANGLE + SWEEP_ANGLE * fraction).toDouble())
+            val dotX = cx + (radius * cos(angleRad)).toFloat()
+            val dotY = cy + (radius * sin(angleRad)).toFloat()
+
+            dotPaint.color = fgColor
+            canvas.drawCircle(dotX, dotY, strokeW * 0.64f, dotPaint)
+        }
+
+        // Center current temperature label.
+        val suffix = if (showDegree) "°" else ""
+        val label = if (weather != null) "${unit.convertFromCelsius(weather.currentC)}$suffix" else "--$suffix"
+        val sizeFactor = when {
+            label.length >= 4 -> 0.24f
+            label.length == 3 -> 0.29f
+            else -> 0.33f
+        }
+        tempPaint.color = fgColor
+        tempPaint.textSize = side * sizeFactor
+        val fm = tempPaint.fontMetrics
+        val textBaseline = cy - side * 0.015f - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(label, cx, textBaseline, tempPaint)
+
+        // Bottom gap weather icon nestled in the 90° opening at 6 o'clock.
+        val iconSize = side * 0.24f
+        val iconCy = cy + radius * 0.84f
+        drawWeatherIcon(
+            canvas = canvas,
+            cx = cx,
+            cy = iconCy,
+            size = iconSize,
+            condition = weather?.condition ?: WeatherCondition.PARTLY_CLOUDY,
+            isNight = weather?.isNight == true,
+            color = fgColor,
+        )
+    }
+
+    private fun drawWeatherIcon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        condition: WeatherCondition,
+        isNight: Boolean,
+        color: Int,
+    ) {
+        iconFillPaint.color = color
+        iconStrokePaint.color = color
+        iconStrokePaint.strokeWidth = size * 0.11f
+
+        when (condition) {
+            WeatherCondition.CLEAR -> {
+                if (isNight) drawMoon(canvas, cx, cy, size * 0.44f) else drawSun(canvas, cx, cy, size * 0.46f)
+            }
+            WeatherCondition.PARTLY_CLOUDY -> {
+                val accentCx = cx + size * 0.18f
+                val accentCy = cy - size * 0.16f
+                if (isNight) {
+                    drawMoon(canvas, accentCx, accentCy, size * 0.26f)
+                } else {
+                    drawSun(canvas, accentCx, accentCy, size * 0.28f)
+                }
+                drawCloud(canvas, cx - size * 0.06f, cy + size * 0.12f, size * 0.78f)
+            }
+            WeatherCondition.CLOUDY -> {
+                drawCloud(canvas, cx, cy + size * 0.04f, size * 0.90f)
+            }
+            WeatherCondition.RAIN -> {
+                drawCloud(canvas, cx, cy - size * 0.10f, size * 0.82f)
+                iconStrokePaint.strokeWidth = size * 0.095f
+                val topY = cy + size * 0.22f
+                val botY = cy + size * 0.42f
+                for (dx in floatArrayOf(-0.22f, 0f, 0.22f)) {
+                    val x = cx + size * dx
+                    canvas.drawLine(x, topY, x - size * 0.07f, botY, iconStrokePaint)
+                }
+            }
+            WeatherCondition.THUNDERSTORM -> {
+                drawCloud(canvas, cx, cy - size * 0.12f, size * 0.82f)
+                iconPath.reset()
+                iconPath.moveTo(cx + size * 0.05f, cy + size * 0.10f)
+                iconPath.lineTo(cx - size * 0.10f, cy + size * 0.30f)
+                iconPath.lineTo(cx + size * 0.01f, cy + size * 0.30f)
+                iconPath.lineTo(cx - size * 0.06f, cy + size * 0.48f)
+                iconPath.lineTo(cx + size * 0.13f, cy + size * 0.25f)
+                iconPath.lineTo(cx + size * 0.02f, cy + size * 0.25f)
+                iconPath.close()
+                canvas.drawPath(iconPath, iconFillPaint)
+            }
+            WeatherCondition.SNOW -> {
+                drawCloud(canvas, cx, cy - size * 0.12f, size * 0.82f)
+                val dotR = size * 0.065f
+                canvas.drawCircle(cx - size * 0.20f, cy + size * 0.30f, dotR, iconFillPaint)
+                canvas.drawCircle(cx, cy + size * 0.38f, dotR, iconFillPaint)
+                canvas.drawCircle(cx + size * 0.20f, cy + size * 0.30f, dotR, iconFillPaint)
+            }
+            WeatherCondition.FOG -> {
+                drawCloud(canvas, cx, cy - size * 0.14f, size * 0.78f)
+                iconStrokePaint.strokeWidth = size * 0.095f
+                canvas.drawLine(cx - size * 0.34f, cy + size * 0.24f, cx + size * 0.34f, cy + size * 0.24f, iconStrokePaint)
+                canvas.drawLine(cx - size * 0.24f, cy + size * 0.40f, cx + size * 0.24f, cy + size * 0.40f, iconStrokePaint)
+            }
+            WeatherCondition.WINDY -> {
+                iconStrokePaint.strokeWidth = size * 0.11f
+                canvas.drawLine(cx - size * 0.38f, cy - size * 0.12f, cx + size * 0.26f, cy - size * 0.12f, iconStrokePaint)
+                canvas.drawLine(cx - size * 0.28f, cy + size * 0.08f, cx + size * 0.38f, cy + size * 0.08f, iconStrokePaint)
+                canvas.drawLine(cx - size * 0.18f, cy + size * 0.28f, cx + size * 0.20f, cy + size * 0.28f, iconStrokePaint)
+            }
+        }
+    }
+
+    private fun drawSun(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        val coreR = radius * 0.54f
+        canvas.drawCircle(cx, cy, coreR, iconFillPaint)
+        iconStrokePaint.strokeWidth = radius * 0.18f
+        val inner = radius * 0.76f
+        val outer = radius * 1.02f
+        for (i in 0 until 8) {
+            val angle = Math.toRadians(i * 45.0)
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            canvas.drawLine(cx + inner * cosA, cy + inner * sinA, cx + outer * cosA, cy + outer * sinA, iconStrokePaint)
+        }
+    }
+
+    private fun drawMoon(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        iconPath.reset()
+        val full = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+        val cutout = Path().apply { addCircle(cx + radius * 0.42f, cy - radius * 0.24f, radius * 0.86f, Path.Direction.CW) }
+        iconPath.op(full, cutout, Path.Op.DIFFERENCE)
+        canvas.drawPath(iconPath, iconFillPaint)
+    }
+
+    private fun drawCloud(canvas: Canvas, cx: Float, cy: Float, width: Float) {
+        val h = width * 0.56f
+        val baseY = cy + h * 0.34f
+        val rLeft = width * 0.21f
+        val rMid = width * 0.27f
+        val rRight = width * 0.18f
+        canvas.drawCircle(cx - width * 0.24f, baseY - rLeft, rLeft, iconFillPaint)
+        canvas.drawCircle(cx - width * 0.02f, baseY - rMid * 1.15f, rMid, iconFillPaint)
+        canvas.drawCircle(cx + width * 0.25f, baseY - rRight, rRight, iconFillPaint)
+        canvas.drawRoundRect(
+            cx - width * 0.45f,
+            baseY - rRight * 1.6f,
+            cx + width * 0.43f,
+            baseY,
+            rRight,
+            rRight,
+            iconFillPaint,
+        )
+    }
+
+    private fun buildTempGradientColors(lowC: Int, highC: Int): IntArray {
+        val lo = lowC.toFloat()
+        val hi = if (highC <= lowC) lo + 6f else highC.toFloat()
+        val c0 = colorForTempC(lo)
+        val c1 = colorForTempC(lo + (hi - lo) * 0.25f)
+        val c2 = colorForTempC(lo + (hi - lo) * 0.50f)
+        val c3 = colorForTempC(lo + (hi - lo) * 0.75f)
+        val c4 = colorForTempC(hi)
+        return intArrayOf(c0, c0, c1, c2, c3, c4, c4)
+    }
+
+    private fun colorForTempC(tempC: Float): Int {
+        if (tempC <= TEMP_STOPS.first()) return TEMP_COLORS.first()
+        if (tempC >= TEMP_STOPS.last()) return TEMP_COLORS.last()
+        for (i in 0 until TEMP_STOPS.lastIndex) {
+            val t0 = TEMP_STOPS[i]
+            val t1 = TEMP_STOPS[i + 1]
+            if (tempC in t0..t1) {
+                val f = (tempC - t0) / (t1 - t0)
+                return lerpColor(TEMP_COLORS[i], TEMP_COLORS[i + 1], f)
+            }
+        }
+        return TEMP_COLORS.last()
+    }
+
+    private fun lerpColor(start: Int, end: Int, t: Float): Int {
+        val a = (Color.alpha(start) + (Color.alpha(end) - Color.alpha(start)) * t).roundToInt()
+        val r = (Color.red(start) + (Color.red(end) - Color.red(start)) * t).roundToInt()
+        val g = (Color.green(start) + (Color.green(end) - Color.green(start)) * t).roundToInt()
+        val b = (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * t).roundToInt()
+        return Color.argb(a, r, g, b)
+    }
+
+    private companion object {
+        const val GAP_CENTER_ANGLE = 90f
+        const val START_ANGLE = 135f
+        const val SWEEP_ANGLE = 270f
+
+        val TEMP_STOPS = floatArrayOf(-15f, -5f, 4f, 12f, 20f, 28f, 36f)
+        val TEMP_COLORS = intArrayOf(
+            0xFF4F6DFF.toInt(), // Deep icy blue (<= -15°C)
+            0xFF38BDF8.toInt(), // Freezing sky blue (-5°C)
+            0xFF22D3EE.toInt(), // Cool cyan (4°C)
+            0xFF34D399.toInt(), // Mild mint/green (12°C)
+            0xFFFACC15.toInt(), // Warm yellow (20°C)
+            0xFFFB923C.toInt(), // Hot orange (28°C)
+            0xFFEF4444.toInt(), // Extreme red (>= 36°C)
+        )
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 Wind Speed & Direction complications:
+ *  - [WidgetKind.WIND_RING]: Full 360° orange circular gauge + centered speed + overhanging white heading dot.
+ *  - [WidgetKind.WIND_COMET]: Tapered speed-colored comet tailwind ring + overhanging white heading dot.
+ *  - [WidgetKind.WIND_BEZEL]: 24-tick compass bezel fading smoothly to transparent by 130° + orbiting pointer.
+ */
+@SuppressLint("ViewConstructor")
+private class WindSpeedView(
+    context: Context,
+    private val isAod: Boolean,
+    private val kind: WidgetKind,
+) : View(context) {
+    private var snapshot: WeatherSnapshot? = null
+    private var customForeground: Int? = null
+    private var unit: WindSpeedUnit = WindSpeedUnit.KMH
+    private var accentColorMode: GaugeColorMode = GaugeColorMode.DEFAULT
+    private var ringColorMode: WindRingColorMode = WindRingColorMode.ORANGE
+    private var ringCustomColor: Int = RING_ORANGE
+
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val speedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    private val arrowPath = Path()
+
+    fun setWeather(weather: WeatherSnapshot?) {
+        if (snapshot == weather) return
+        snapshot = weather
+        invalidate()
+    }
+
+    fun setStyle(
+        customForeground: Int?,
+        unit: WindSpeedUnit,
+        accentColorMode: GaugeColorMode,
+        ringColorMode: WindRingColorMode,
+        ringCustomColor: Int,
+    ) {
+        if (this.customForeground == customForeground &&
+            this.unit == unit &&
+            this.accentColorMode == accentColorMode &&
+            this.ringColorMode == ringColorMode &&
+            this.ringCustomColor == ringCustomColor
+        ) return
+        this.customForeground = customForeground
+        this.unit = unit
+        this.accentColorMode = accentColorMode
+        this.ringColorMode = ringColorMode
+        this.ringCustomColor = ringCustomColor
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+        val weather = snapshot
+        val flowDegrees = if (weather != null) (weather.windDegrees + 180) % 360 else 0
+
+        when (kind) {
+            WidgetKind.WIND_RING -> drawCompassRing(canvas, w, h, side, fgColor, weather, flowDegrees)
+            WidgetKind.WIND_COMET -> drawCometRing(canvas, w, h, side, fgColor, weather, flowDegrees)
+            else -> drawCompassBezel(canvas, w, h, side, fgColor, weather, flowDegrees)
+        }
+    }
+
+    /** Full 360° orange circular gauge, centered speed numeral, and overhanging white heading dot. */
+    private fun drawCompassRing(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        side: Float,
+        fgColor: Int,
+        weather: WeatherSnapshot?,
+        flowDegrees: Int,
+    ) {
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val strokeW = side * 0.088f
+        val ringR = (side * 0.5f) - (side * 0.125f + strokeW * 0.5f)
+
+        ringPaint.strokeWidth = strokeW
+        ringPaint.color = when {
+            isAod -> WhatWidgetCardView.dimColor(fgColor, 0.45f)
+            ringColorMode == WindRingColorMode.WIND_LEVEL ->
+                if (weather != null) colorForWindKmh(weather.windSpeedKmh.toFloat().coerceAtLeast(0f)) else fgColor
+            ringColorMode == WindRingColorMode.CUSTOM -> ringCustomColor
+            else -> RING_ORANGE
+        }
+        canvas.drawCircle(cx, cy, ringR, ringPaint)
+
+        // Centered, overhanging white heading dot with no black outline (thicker than the ring stroke).
+        if (weather != null) {
+            val angleRad = Math.toRadians((flowDegrees - 90).toDouble())
+            val dotX = cx + (ringR * cos(angleRad)).toFloat()
+            val dotY = cy + (ringR * sin(angleRad)).toFloat()
+            fillPaint.color = if (isAod) WhatWidgetCardView.dimColor(Color.WHITE, 0.78f) else Color.WHITE
+            canvas.drawCircle(dotX, dotY, strokeW * 0.72f, fillPaint)
+        }
+
+        // Bold speed number only, dead-center.
+        val speedText = if (weather != null) unit.convertFromKmh(weather.windSpeedKmh).toString() else "--"
+        speedPaint.textAlign = Paint.Align.CENTER
+        speedPaint.color = fgColor
+        speedPaint.textSize = side * if (speedText.length >= 3) 0.27f else 0.34f
+        val fm = speedPaint.fontMetrics
+        canvas.drawText(speedText, cx, cy - (fm.ascent + fm.descent) * 0.5f, speedPaint)
+    }
+
+    /** Tapered speed-colored comet arc streaming into an overhanging white heading dot. */
+    private fun drawCometRing(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        side: Float,
+        fgColor: Int,
+        weather: WeatherSnapshot?,
+        flowDegrees: Int,
+    ) {
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val strokeW = side * 0.082f
+        val ringR = (side * 0.5f) - (side * 0.125f + strokeW * 0.5f)
+
+        // Faint 360° track.
+        ringPaint.strokeWidth = strokeW
+        ringPaint.color = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.14f else 0.18f)
+        canvas.drawCircle(cx, cy, ringR, ringPaint)
+
+        // 4 subtle inner cardinal ticks (North brighter).
+        ringPaint.strokeWidth = side * 0.015f
+        val tickIn = ringR - strokeW * 0.92f
+        val tickOut = ringR - strokeW * 0.56f
+        for (i in 0 until 4) {
+            val a = Math.toRadians((i * 90 - 90).toDouble())
+            val ca = cos(a).toFloat()
+            val sa = sin(a).toFloat()
+            ringPaint.color = WhatWidgetCardView.dimColor(fgColor, if (i == 0) 0.72f else 0.32f)
+            canvas.drawLine(cx + tickIn * ca, cy + tickIn * sa, cx + tickOut * ca, cy + tickOut * sa, ringPaint)
+        }
+
+        // Tapered comet tail sweeping clockwise into flowDegrees (arc length scales with speed).
+        if (weather != null) {
+            val kmh = weather.windSpeedKmh.toFloat().coerceAtLeast(0f)
+            val accentColor = when {
+                isAod -> WhatWidgetCardView.dimColor(fgColor, 0.65f)
+                accentColorMode == GaugeColorMode.FOLLOW_ICON -> fgColor
+                else -> colorForWindKmh(kmh)
+            }
+            val tailSpan = 28f + (min(kmh, 70f) / 70f) * 145f
+            val steps = 44
+            for (i in 0 until steps) {
+                val t = i.toFloat() / (steps - 1)
+                val aRad = Math.toRadians((flowDegrees - tailSpan * (1f - t) - 90f).toDouble())
+                val px = cx + (ringR * cos(aRad)).toFloat()
+                val py = cy + (ringR * sin(aRad)).toFloat()
+                val segR = strokeW * (0.18f + 0.34f * t)
+                val alphaFactor = 0.08f + 0.92f * t.pow(1.35f)
+                fillPaint.color = WhatWidgetCardView.dimColor(accentColor, alphaFactor)
+                canvas.drawCircle(px, py, segR, fillPaint)
+            }
+
+            // Overhanging white heading dot with no black outline.
+            val headRad = Math.toRadians((flowDegrees - 90).toDouble())
+            val dotX = cx + (ringR * cos(headRad)).toFloat()
+            val dotY = cy + (ringR * sin(headRad)).toFloat()
+            fillPaint.color = fgColor
+            canvas.drawCircle(dotX, dotY, strokeW * 0.64f, fillPaint)
+        }
+
+        drawCenteredSpeedAndUnit(canvas, cx, cy, side, fgColor, weather)
+    }
+
+    /** 24-tick watch bezel whose dashes fade smoothly to transparent by 130°, plus orbiting pointer. */
+    private fun drawCompassBezel(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        side: Float,
+        fgColor: Int,
+        weather: WeatherSnapshot?,
+        flowDegrees: Int,
+    ) {
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val ringR = side * 0.375f
+        val kmh = weather?.windSpeedKmh?.toFloat()?.coerceAtLeast(0f) ?: 0f
+        val accentColor = when {
+            isAod -> fgColor
+            accentColorMode == GaugeColorMode.FOLLOW_ICON || weather == null -> fgColor
+            else -> colorForWindKmh(kmh)
+        }
+
+        // 36 radial ticks (every 10°) fading smoothly to 0 alpha at 130° away from the wind heading.
+        val fadeCutoff = 130f
+        val colorSpread = 42f + (min(kmh, 70f) / 70f) * 78f
+        for (i in 0 until 36) {
+            val tickDeg = i * 10f
+            val diff = abs(((tickDeg - flowDegrees + 180f) % 360f + 360f) % 360f - 180f)
+            if (diff >= fadeCutoff) continue
+
+            val fade = (1f - diff / fadeCutoff).pow(1.5f)
+            val isCard = (i % 9 == 0)
+            val rOut = ringR + side * if (isCard) 0.025f else 0.015f
+            val rIn = ringR - side * if (isCard) 0.036f else 0.022f
+            val aRad = Math.toRadians((tickDeg - 90f).toDouble())
+            val ca = cos(aRad).toFloat()
+            val sa = sin(aRad).toFloat()
+
+            val baseTickColor = if (diff < colorSpread) {
+                lerpColor(fgColor, accentColor, (1f - diff / colorSpread).pow(0.65f))
+            } else {
+                fgColor
+            }
+            val maxAlpha = if (isCard) 0.95f else 0.78f
+            ringPaint.strokeWidth = side * if (isCard) 0.015f else 0.010f
+            ringPaint.color = WhatWidgetCardView.dimColor(baseTickColor, fade * maxAlpha)
+            canvas.drawLine(cx + rIn * ca, cy + rIn * sa, cx + rOut * ca, cy + rOut * sa, ringPaint)
+        }
+
+        // Miniature outward-pointing pointer pip hugging the bezel at flowDegrees.
+        if (weather != null) {
+            val pr = side * 0.075f
+            val baseR = ringR - side * 0.012f
+            arrowPath.reset()
+            arrowPath.moveTo(baseR + pr * 1.15f, 0f)
+            arrowPath.lineTo(baseR - pr * 0.45f, pr * 0.72f)
+            arrowPath.lineTo(baseR - pr * 0.15f, 0f)
+            arrowPath.lineTo(baseR - pr * 0.45f, -pr * 0.72f)
+            arrowPath.close()
+
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.rotate((flowDegrees - 90).toFloat())
+            fillPaint.color = accentColor
+            canvas.drawPath(arrowPath, fillPaint)
+            canvas.restore()
+        }
+
+        drawCenteredSpeedAndUnit(canvas, cx, cy, side, fgColor, weather)
+    }
+
+    private fun drawCenteredSpeedAndUnit(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        side: Float,
+        fgColor: Int,
+        weather: WeatherSnapshot?,
+    ) {
+        val speedText = if (weather != null) unit.convertFromKmh(weather.windSpeedKmh).toString() else "--"
+        speedPaint.textAlign = Paint.Align.CENTER
+        unitPaint.textAlign = Paint.Align.CENTER
+
+        speedPaint.color = fgColor
+        speedPaint.textSize = side * if (speedText.length >= 3) 0.23f else 0.28f
+        val sfm = speedPaint.fontMetrics
+        canvas.drawText(speedText, cx, cy - side * 0.055f - (sfm.ascent + sfm.descent) * 0.5f, speedPaint)
+
+        unitPaint.color = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.65f else 0.76f)
+        unitPaint.textSize = side * 0.102f
+        val ufm = unitPaint.fontMetrics
+        canvas.drawText(unit.label, cx, cy + side * 0.145f - (ufm.ascent + ufm.descent) * 0.5f, unitPaint)
+    }
+
+    private fun colorForWindKmh(kmh: Float): Int {
+        if (kmh <= WIND_STOPS.first()) return WIND_COLORS.first()
+        if (kmh >= WIND_STOPS.last()) return WIND_COLORS.last()
+        for (i in 0 until WIND_STOPS.lastIndex) {
+            val s0 = WIND_STOPS[i]
+            val s1 = WIND_STOPS[i + 1]
+            if (kmh in s0..s1) {
+                val f = (kmh - s0) / (s1 - s0)
+                return lerpColor(WIND_COLORS[i], WIND_COLORS[i + 1], f)
+            }
+        }
+        return WIND_COLORS.last()
+    }
+
+    private fun lerpColor(start: Int, end: Int, t: Float): Int {
+        val a = (Color.alpha(start) + (Color.alpha(end) - Color.alpha(start)) * t).roundToInt()
+        val r = (Color.red(start) + (Color.red(end) - Color.red(start)) * t).roundToInt()
+        val g = (Color.green(start) + (Color.green(end) - Color.green(start)) * t).roundToInt()
+        val b = (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * t).roundToInt()
+        return Color.argb(a, r, g, b)
+    }
+
+    private companion object {
+        const val RING_ORANGE = 0xFFFF9500.toInt()
+        val WIND_STOPS = floatArrayOf(0f, 4f, 15f, 30f, 48f, 68f)
+        val WIND_COLORS = intArrayOf(
+            0xFFFFFFFF.toInt(), // Calm / none (0–4 km/h)
+            0xFFFFFFFF.toInt(), // Very low (4 km/h)
+            0xFF4ADE80.toInt(), // Light breeze (15 km/h) — green
+            0xFFFACC15.toInt(), // Moderate (30 km/h) — yellow
+            0xFFFB923C.toInt(), // Strong (48 km/h) — orange
+            0xFFEF4444.toInt(), // Very high / gale (68+ km/h) — red
+        )
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 Sunrise / Sunset Solar-Path complication:
+ *  - Optional inset Day (blue sky) / Night (starry sky) backdrop matching the card shape.
+ *  - Exaggerated continuous cosine solar wave crossing a crisp horizontal horizon line.
+ *  - Glowing sun dot positioned at the real current time relative to today's sunrise & sunset.
+ *  - Optional next sunrise/sunset time (e.g. `6:03`, no AM/PM) tucked below the horizon.
+ */
+@SuppressLint("ViewConstructor")
+private class SunPathView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var snapshot: WeatherSnapshot? = null
+    private var shape: CardShape = CardShape.DEFAULT
+    private var customForeground: Int? = null
+    private var showSky: Boolean = true
+    private var circularSky: Boolean = false
+    private var showTime: Boolean = true
+    private var waveColor: Int? = null
+    private var dotColor: Int? = null
+    private var timeColor: Int? = null
+
+    private val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+    }
+    private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+
+    private val clipPath = Path()
+    private val wavePath = Path()
+    private val innerRect = RectF()
+
+    private val minuteTick = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            invalidate()
+            postDelayed(this, TICK_MS)
+        }
+    }
+
+    fun setWeather(weather: WeatherSnapshot?) {
+        if (snapshot == weather) return
+        snapshot = weather
+        invalidate()
+    }
+
+    fun setStyle(
+        shape: CardShape,
+        customForeground: Int?,
+        showSky: Boolean,
+        circularSky: Boolean,
+        showTime: Boolean,
+        waveColor: Int?,
+        dotColor: Int?,
+        timeColor: Int?,
+    ) {
+        if (this.shape == shape &&
+            this.customForeground == customForeground &&
+            this.showSky == showSky &&
+            this.circularSky == circularSky &&
+            this.showTime == showTime &&
+            this.waveColor == waveColor &&
+            this.dotColor == dotColor &&
+            this.timeColor == timeColor
+        ) return
+        this.shape = shape
+        this.customForeground = customForeground
+        this.showSky = showSky
+        this.circularSky = circularSky
+        this.showTime = showTime
+        this.waveColor = waveColor
+        this.dotColor = dotColor
+        this.timeColor = timeColor
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isAod && snapshot?.previewNowMs == null) {
+            removeCallbacks(minuteTick)
+            postDelayed(minuteTick, TICK_MS)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(minuteTick)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val inset = side * 0.068f
+        innerRect.set(inset, inset, w - inset, h - inset)
+        val innerW = innerRect.width()
+        val innerH = innerRect.height()
+        val innerSide = min(innerW, innerH)
+        if (innerSide <= 0f) return
+
+        val innerRadius = if (shape == CardShape.PILL || circularSky) {
+            innerSide * 0.5f
+        } else {
+            (side * WhatWidgetSpec.CORNER_PERCENT / 100f - inset * 0.65f).coerceAtLeast(innerSide * 0.14f)
+        }
+
+        val solar = computeSolarState(snapshot)
+        val baseFg = customForeground ?: Color.WHITE
+        val resolvedWave = applyAod(waveColor ?: baseFg)
+        val resolvedDot = applyAod(dotColor ?: baseFg)
+        val resolvedTime = applyAod(timeColor ?: baseFg)
+
+        clipPath.reset()
+        clipPath.addRoundRect(innerRect, innerRadius, innerRadius, Path.Direction.CW)
+
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        // 1. Optional Day (blue sky) / Night (starry sky) inset backdrop (omitted on AOD).
+        if (showSky && !isAod) {
+            skyPaint.shader = if (solar.isDay) {
+                LinearGradient(
+                    innerRect.left, innerRect.top,
+                    innerRect.left, innerRect.bottom,
+                    DAY_SKY_TOP, DAY_SKY_BOTTOM,
+                    Shader.TileMode.CLAMP,
+                )
+            } else {
+                LinearGradient(
+                    innerRect.left, innerRect.top,
+                    innerRect.left, innerRect.bottom,
+                    NIGHT_SKY_TOP, NIGHT_SKY_BOTTOM,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(innerRect, skyPaint)
+            skyPaint.shader = null
+
+            if (!solar.isDay) {
+                for (i in STARS.indices step 3) {
+                    val sx = innerRect.left + STARS[i] * innerW
+                    val sy = innerRect.top + STARS[i + 1] * innerH
+                    val sr = innerSide * STARS[i + 2]
+                    starPaint.color = 0xD8E4EEFF.toInt()
+                    canvas.drawCircle(sx, sy, sr, starPaint)
+                }
+            }
+        }
+
+        // 2. Exaggerated continuous cosine solar wave + horizontal horizon line.
+        val horizonY = innerRect.top + innerH * if (showTime) 0.49f else 0.55f
+        val waveAmp = innerH * if (showTime) 0.325f else 0.375f
+
+        horizonPaint.strokeWidth = innerSide * 0.017f
+        horizonPaint.color = WhatWidgetCardView.dimColor(
+            resolvedWave,
+            if (showSky && !isAod) 0.72f else 0.56f,
+        )
+        canvas.drawLine(innerRect.left, horizonY, innerRect.right, horizonY, horizonPaint)
+
+        // Sample slightly past [0, 1] so the wave enters & exits the circular clip cleanly as a
+        // continuing periodic wave section.
+        wavePath.reset()
+        val steps = 96
+        val tStart = -0.14f
+        val tEnd = 1.14f
+        for (i in 0..steps) {
+            val t = tStart + (tEnd - tStart) * (i.toFloat() / steps)
+            val x = innerRect.left + t * innerW
+            val y = horizonY + waveAmp * cos(2.0 * PI * t).toFloat()
+            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+        }
+
+        wavePaint.strokeWidth = innerSide * 0.056f
+
+        // Above horizon: bright full-intensity wave.
+        canvas.save()
+        canvas.clipRect(innerRect.left, innerRect.top, innerRect.right, horizonY)
+        wavePaint.color = resolvedWave
+        canvas.drawPath(wavePath, wavePaint)
+        canvas.restore()
+
+        // Below horizon: softer translucent wave.
+        canvas.save()
+        canvas.clipRect(innerRect.left, horizonY, innerRect.right, innerRect.bottom)
+        wavePaint.color = WhatWidgetCardView.dimColor(resolvedWave, if (isAod) 0.36f else 0.54f)
+        canvas.drawPath(wavePath, wavePaint)
+        canvas.restore()
+
+        // 3. Glowing sun dot at the current solar progress along the wave.
+        val dotX = innerRect.left + solar.progress * innerW
+        val dotY = horizonY + waveAmp * cos(2.0 * PI * solar.progress).toFloat()
+        val dotR = innerSide * 0.070f
+
+        if (!isAod) {
+            val glowR = dotR * 2.35f
+            glowPaint.shader = RadialGradient(
+                dotX, dotY, glowR,
+                intArrayOf(
+                    WhatWidgetCardView.dimColor(resolvedDot, 0.78f),
+                    WhatWidgetCardView.dimColor(resolvedDot, 0.25f),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(dotX, dotY, glowR, glowPaint)
+            glowPaint.shader = null
+        }
+
+        dotPaint.color = resolvedDot
+        canvas.drawCircle(dotX, dotY, dotR, dotPaint)
+
+        // 4. Optional next sunrise/sunset time (e.g. "6:03", no AM/PM) tucked below the horizon.
+        if (showTime) {
+            timePaint.textSize = innerSide * 0.175f
+            val fm = timePaint.fontMetrics
+            val baselineY = innerRect.top + innerH * 0.80f - (fm.ascent + fm.descent) * 0.5f
+            if (!isAod) {
+                timePaint.color = 0x55000000
+                canvas.drawText(solar.nextEventTime, innerRect.centerX(), baselineY + innerSide * 0.012f, timePaint)
+            }
+            timePaint.color = resolvedTime
+            canvas.drawText(solar.nextEventTime, innerRect.centerX(), baselineY, timePaint)
+        }
+
+        canvas.restore()
+    }
+
+    private fun applyAod(color: Int): Int =
+        if (isAod) WhatWidgetCardView.dimColor(color, 0.75f) else color
+
+    private data class SolarState(
+        val progress: Float,
+        val isDay: Boolean,
+        val nextEventTime: String,
+    )
+
+    private fun computeSolarState(weather: WeatherSnapshot?): SolarState {
+        val nowMs = weather?.previewNowMs ?: System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val startOfDayMs = (cal.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val defaultSunriseMs = startOfDayMs + 6L * HOUR_MS + 30L * MIN_MS
+        val defaultSunsetMs = startOfDayMs + 18L * HOUR_MS + 30L * MIN_MS
+
+        var sunriseMs = if (weather != null && weather.sunriseMs > 0L) weather.sunriseMs else defaultSunriseMs
+        var sunsetMs = if (weather != null && weather.sunsetMs > 0L) weather.sunsetMs else defaultSunsetMs
+
+        // Normalize stale provider sunrise/sunset timestamps onto the current calendar day.
+        if (sunriseMs < startOfDayMs || sunriseMs >= startOfDayMs + DAY_MS) {
+            sunriseMs = alignTimeOfDay(sunriseMs, startOfDayMs)
+        }
+        if (sunsetMs < startOfDayMs || sunsetMs >= startOfDayMs + DAY_MS) {
+            sunsetMs = alignTimeOfDay(sunsetMs, startOfDayMs)
+        }
+        if (sunsetMs <= sunriseMs) {
+            sunriseMs = defaultSunriseMs
+            sunsetMs = defaultSunsetMs
+        }
+
+        // Piecewise mapping so the wave crosses the horizon at the exact real sunrise (0.25)
+        // and sunset (0.75), peaks at solar noon (0.50), and troughs at midnight (0.0 / 1.0).
+        val progress = when {
+            nowMs < sunriseMs -> {
+                val span = (sunriseMs - startOfDayMs).coerceAtLeast(MIN_MS).toFloat()
+                0.25f * ((nowMs - startOfDayMs).toFloat() / span).coerceIn(0f, 1f)
+            }
+            nowMs <= sunsetMs -> {
+                val span = (sunsetMs - sunriseMs).coerceAtLeast(MIN_MS).toFloat()
+                0.25f + 0.50f * ((nowMs - sunriseMs).toFloat() / span).coerceIn(0f, 1f)
+            }
+            else -> {
+                val endOfDayMs = startOfDayMs + DAY_MS
+                val span = (endOfDayMs - sunsetMs).coerceAtLeast(MIN_MS).toFloat()
+                0.75f + 0.25f * ((nowMs - sunsetMs).toFloat() / span).coerceIn(0f, 1f)
+            }
+        }
+
+        val isDay = nowMs in sunriseMs until sunsetMs
+        val nextEventMs = if (isDay) sunsetMs else sunriseMs
+        return SolarState(
+            progress = progress.coerceIn(0.02f, 0.98f),
+            isDay = isDay,
+            nextEventTime = formatHourMinute12h(nextEventMs),
+        )
+    }
+
+    private fun alignTimeOfDay(epochMs: Long, startOfDayMs: Long): Long {
+        val c = Calendar.getInstance().apply { timeInMillis = epochMs }
+        val offsetMs = c.get(Calendar.HOUR_OF_DAY) * HOUR_MS +
+            c.get(Calendar.MINUTE) * MIN_MS +
+            c.get(Calendar.SECOND) * 1000L
+        return startOfDayMs + offsetMs
+    }
+
+    private fun formatHourMinute12h(epochMs: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = epochMs }
+        val h12 = c.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+        val m = c.get(Calendar.MINUTE)
+        return "$h12:${m.toString().padStart(2, '0')}"
+    }
+
+    private companion object {
+        const val TICK_MS = 60_000L
+        const val MIN_MS = 60_000L
+        const val HOUR_MS = 60L * MIN_MS
+        const val DAY_MS = 24L * HOUR_MS
+
+        const val DAY_SKY_TOP = 0xFF2E8CEEL.toInt()
+        const val DAY_SKY_BOTTOM = 0xFF89CBFBL.toInt()
+        const val NIGHT_SKY_TOP = 0xFF0B1026L.toInt()
+        const val NIGHT_SKY_BOTTOM = 0xFF1E2A54L.toInt()
+
+        // Deterministic starfield (xFrac, yFrac, radiusFrac) concentrated in the upper night sky.
+        val STARS = floatArrayOf(
+            0.22f, 0.18f, 0.009f,
+            0.34f, 0.12f, 0.012f,
+            0.48f, 0.10f, 0.008f,
+            0.64f, 0.14f, 0.011f,
+            0.78f, 0.21f, 0.009f,
+            0.16f, 0.31f, 0.008f,
+            0.29f, 0.26f, 0.010f,
+            0.71f, 0.28f, 0.012f,
+            0.84f, 0.35f, 0.008f,
+            0.41f, 0.34f, 0.007f,
+            0.57f, 0.38f, 0.009f,
+            0.24f, 0.42f, 0.007f,
+            0.76f, 0.44f, 0.008f,
+            0.46f, 0.56f, 0.007f,
+            0.56f, 0.53f, 0.008f,
+        )
+    }
+}
+
+/**
+ * Programmatically drawn 2×1 Apple-styled World Day/Night Sun Map complication:
+ *  - Equirectangular vector continents rendered purely in code.
+ *  - Real-time astronomical twilight & night shadow (deeply dimmed where dark, normal where sunlit).
+ *  - Auto Light / Dark map theme based on daylight at the user's location (from ColorOS Weather).
+ *  - Small Apple-green user location dot with a smooth breathing glow animation.
+ */
+@SuppressLint("ViewConstructor")
+private class SunMapView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var snapshot: WeatherSnapshot? = null
+    private var shape: CardShape = CardShape.DEFAULT
+    private var themeMode: SunMapThemeMode = SunMapThemeMode.AUTO
+    private var showLocationDot: Boolean = true
+    private var showSunMarker: Boolean = true
+
+    private var breathePhase: Float = 0.5f
+    private var breatheAnimator: ValueAnimator? = null
+
+    private var cachedShadowBitmap: Bitmap? = null
+    private var cachedShadowMinute: Long = Long.MIN_VALUE
+    private var cachedShadowDark: Boolean = false
+
+    private val oceanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val landFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val landStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val shadowBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    private val clipPath = Path()
+    private val landPath = Path()
+    private val innerRect = RectF()
+    private val shadowPixels = IntArray(SHADOW_W * SHADOW_H)
+
+    private val minuteTick = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            invalidate()
+            postDelayed(this, TICK_MS)
+        }
+    }
+
+    fun setWeather(weather: WeatherSnapshot?) {
+        if (snapshot == weather) return
+        snapshot = weather
+        invalidate()
+    }
+
+    fun setStyle(
+        shape: CardShape,
+        themeMode: SunMapThemeMode,
+        showLocationDot: Boolean,
+        showSunMarker: Boolean,
+    ) {
+        if (this.shape == shape &&
+            this.themeMode == themeMode &&
+            this.showLocationDot == showLocationDot &&
+            this.showSunMarker == showSunMarker
+        ) return
+        this.shape = shape
+        this.themeMode = themeMode
+        this.showLocationDot = showLocationDot
+        this.showSunMarker = showSunMarker
+        updateBreatheAnimation()
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isAod && snapshot?.previewNowMs == null) {
+            removeCallbacks(minuteTick)
+            postDelayed(minuteTick, TICK_MS)
+        }
+        updateBreatheAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(minuteTick)
+        stopBreatheAnimation()
+        cachedShadowBitmap?.recycle()
+        cachedShadowBitmap = null
+        cachedShadowMinute = Long.MIN_VALUE
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateBreatheAnimation()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateBreatheAnimation()
+    }
+
+    private fun updateBreatheAnimation() {
+        val shouldRun = !isAod && showLocationDot && isAttachedToWindow &&
+            windowVisibility == VISIBLE && visibility == VISIBLE
+        if (shouldRun) {
+            val anim = breatheAnimator
+            if (anim == null) {
+                breatheAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = BREATHE_DURATION_MS
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                    addUpdateListener {
+                        breathePhase = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            } else if (!anim.isStarted) {
+                anim.start()
+            }
+        } else {
+            stopBreatheAnimation()
+        }
+    }
+
+    private fun stopBreatheAnimation() {
+        breatheAnimator?.cancel()
+        breatheAnimator = null
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val shortSide = min(w, h)
+        if (shortSide <= 0f) return
+
+        // Uniform glass border around the map with exact concentric corner radii (outerR - inset).
+        val inset = shortSide * 0.068f
+        innerRect.set(inset, inset, w - inset, h - inset)
+        val innerW = innerRect.width()
+        val innerH = innerRect.height()
+        if (innerW <= 0f || innerH <= 0f) return
+
+        val outerRadius = WhatWidgetCardView.cornerRadius(this, shape)
+        val innerRadius = (outerRadius - inset).coerceAtLeast(0f)
+        clipPath.reset()
+        clipPath.addRoundRect(innerRect, innerRadius, innerRadius, Path.Direction.CW)
+
+        val nowMs = snapshot?.previewNowMs ?: System.currentTimeMillis()
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = nowMs }
+        val dayOfYear = utcCal.get(Calendar.DAY_OF_YEAR).toDouble()
+        val utcHours = utcCal.get(Calendar.HOUR_OF_DAY) +
+            utcCal.get(Calendar.MINUTE) / 60.0 +
+            utcCal.get(Calendar.SECOND) / 3600.0
+
+        // Solar declination (radians) and subsolar longitude (degrees in [-180, 180]).
+        val declDeg = -23.44 * cos(2.0 * PI * (dayOfYear + 10.0) / 365.24)
+        val declRad = Math.toRadians(declDeg)
+        val b = 2.0 * PI * (dayOfYear - 81.0) / 365.0
+        val eotMin = 9.87 * sin(2.0 * b) - 7.53 * cos(b) - 1.5 * sin(b)
+        val rawSunLon = (12.0 - (utcHours + eotMin / 60.0)) * 15.0
+        val sunLon = ((rawSunLon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+        // Resolve user coordinates from ColorOS Weather resident_city (fallback: local timezone longitude).
+        val userLat = snapshot?.latitude ?: 40.0
+        val userLon = snapshot?.longitude ?: run {
+            val offsetHours = TimeZone.getDefault().getOffset(nowMs) / 3_600_000.0
+            (offsetHours * 15.0).coerceIn(-180.0, 180.0)
+        }
+
+        val userSinAlt = sin(Math.toRadians(userLat)) * sin(declRad) +
+            cos(Math.toRadians(userLat)) * cos(declRad) * cos(Math.toRadians(userLon - sunLon))
+        val isDark = when (themeMode) {
+            SunMapThemeMode.AUTO -> userSinAlt < 0.0
+            SunMapThemeMode.LIGHT -> false
+            SunMapThemeMode.DARK -> true
+        }
+
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        // 1. Ocean backdrop (omitted on AOD for OLED burn-in safety).
+        if (!isAod) {
+            oceanPaint.shader = LinearGradient(
+                innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
+                if (isDark) DARK_OCEAN_TOP else LIGHT_OCEAN_TOP,
+                if (isDark) DARK_OCEAN_BOTTOM else LIGHT_OCEAN_BOTTOM,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(innerRect, oceanPaint)
+            oceanPaint.shader = null
+        }
+
+        // 2. Smoothly flowing vector continents (closed midpoint quadratic Bezier smoothing).
+        landFillPaint.color = when {
+            isAod -> 0x33FFFFFF
+            isDark -> DARK_LAND_FILL
+            else -> LIGHT_LAND_FILL
+        }
+        landStrokePaint.color = when {
+            isAod -> 0x70FFFFFF
+            isDark -> DARK_LAND_STROKE
+            else -> LIGHT_LAND_STROKE
+        }
+        landStrokePaint.strokeWidth = (min(innerW, innerH) * 0.0055f).coerceAtLeast(0.8f)
+
+        for (poly in CONTINENTS) {
+            buildSmoothClosedPath(poly, innerRect, landPath)
+            if (!isAod) canvas.drawPath(landPath, landFillPaint)
+            canvas.drawPath(landPath, landStrokePaint)
+        }
+
+        // 3. Smooth astronomical twilight & deep night shadow overlay.
+        if (!isAod) {
+            val minuteBucket = nowMs / 60_000L
+            val shadow = getOrBuildShadowBitmap(minuteBucket, isDark, declRad, sunLon)
+            canvas.drawBitmap(shadow, null, innerRect, shadowBitmapPaint)
+        }
+
+        // 4. Optional subsolar sun marker.
+        if (showSunMarker && !isAod) {
+            val sx = projectX(sunLon.toFloat(), innerRect)
+            val sy = projectY(declDeg.toFloat(), innerRect)
+            val sunR = innerH * 0.036f
+            val sunGlowR = sunR * 2.6f
+            glowPaint.shader = RadialGradient(
+                sx, sy, sunGlowR,
+                intArrayOf(0xB8FFD44D.toInt(), 0x38FFD44D.toInt(), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(sx, sy, sunGlowR, glowPaint)
+            glowPaint.shader = null
+
+            dotPaint.color = 0xFFFFCC00.toInt()
+            canvas.drawCircle(sx, sy, sunR, dotPaint)
+        }
+
+        // 5. Small Apple-green user location dot with smooth breathing glow.
+        if (showLocationDot) {
+            val ux = projectX(userLon.toFloat(), innerRect)
+            val uy = projectY(userLat.toFloat(), innerRect)
+            val dotGreen = if (isDark) APPLE_GREEN_DARK else APPLE_GREEN_LIGHT
+            val outerR = innerH * 0.034f
+            val innerR = innerH * 0.023f
+
+            if (!isAod) {
+                val glowR = outerR * (1.85f + 1.55f * breathePhase)
+                val peakAlpha = 0.28f + 0.50f * breathePhase
+                glowPaint.shader = RadialGradient(
+                    ux, uy, glowR,
+                    intArrayOf(
+                        WhatWidgetCardView.dimColor(dotGreen, peakAlpha),
+                        WhatWidgetCardView.dimColor(dotGreen, peakAlpha * 0.35f),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawCircle(ux, uy, glowR, glowPaint)
+                glowPaint.shader = null
+            }
+
+            dotPaint.color = if (isAod) 0xB3FFFFFF.toInt() else Color.WHITE
+            canvas.drawCircle(ux, uy, outerR, dotPaint)
+            dotPaint.color = if (isAod) WhatWidgetCardView.dimColor(dotGreen, 0.72f) else dotGreen
+            canvas.drawCircle(ux, uy, innerR, dotPaint)
+        }
+
+        canvas.restore()
+    }
+
+    private fun buildSmoothClosedPath(poly: FloatArray, rect: RectF, outPath: Path) {
+        outPath.reset()
+        val count = poly.size / 2
+        if (count < 3) return
+        val lastX = projectX(poly[(count - 1) * 2], rect)
+        val lastY = projectY(poly[(count - 1) * 2 + 1], rect)
+        val firstX = projectX(poly[0], rect)
+        val firstY = projectY(poly[1], rect)
+        outPath.moveTo((lastX + firstX) * 0.5f, (lastY + firstY) * 0.5f)
+        for (i in 0 until count) {
+            val cx = projectX(poly[i * 2], rect)
+            val cy = projectY(poly[i * 2 + 1], rect)
+            val next = (i + 1) % count
+            val nx = projectX(poly[next * 2], rect)
+            val ny = projectY(poly[next * 2 + 1], rect)
+            outPath.quadTo(cx, cy, (cx + nx) * 0.5f, (cy + ny) * 0.5f)
+        }
+        outPath.close()
+    }
+
+    private fun getOrBuildShadowBitmap(
+        minuteBucket: Long,
+        isDark: Boolean,
+        declRad: Double,
+        sunLon: Double,
+    ): Bitmap {
+        val existing = cachedShadowBitmap
+        if (existing != null && cachedShadowMinute == minuteBucket && cachedShadowDark == isDark) {
+            return existing
+        }
+        val bmp = existing ?: Bitmap.createBitmap(SHADOW_W, SHADOW_H, Bitmap.Config.ARGB_8888).also {
+            cachedShadowBitmap = it
+        }
+        val sinD = sin(declRad)
+        val cosD = cos(declRad)
+        val maxAlpha = if (isDark) 0.86f else 0.76f
+        val r = if (isDark) 1 else 6
+        val g = if (isDark) 2 else 11
+        val b = if (isDark) 6 else 26
+
+        var idx = 0
+        for (gy in 0 until SHADOW_H) {
+            val lat = LAT_TOP - (gy + 0.5) / SHADOW_H * LAT_SPAN
+            val latRad = Math.toRadians(lat)
+            val sinL = sin(latRad)
+            val cosL = cos(latRad)
+            for (gx in 0 until SHADOW_W) {
+                val lon = -180.0 + (gx + 0.5) / SHADOW_W * 360.0
+                val sinAlt = (sinL * sinD + cosL * cosD * cos(Math.toRadians(lon - sunLon))).coerceIn(-1.0, 1.0)
+                val altDeg = Math.toDegrees(asin(sinAlt))
+                val alpha = when {
+                    altDeg >= 1.5 -> 0
+                    altDeg <= -18.0 -> (maxAlpha * 255f).roundToInt()
+                    else -> {
+                        val f = ((1.5 - altDeg) / 19.5).toFloat()
+                        val smooth = f * f * (3f - 2f * f)
+                        (maxAlpha * smooth * 255f).roundToInt().coerceIn(0, 255)
+                    }
+                }
+                shadowPixels[idx++] = Color.argb(alpha, r, g, b)
+            }
+        }
+        bmp.setPixels(shadowPixels, 0, SHADOW_W, 0, 0, SHADOW_W, SHADOW_H)
+        cachedShadowMinute = minuteBucket
+        cachedShadowDark = isDark
+        return bmp
+    }
+
+    private fun projectX(lonDeg: Float, rect: RectF): Float =
+        rect.left + ((lonDeg + 180f) / 360f) * rect.width()
+
+    private fun projectY(latDeg: Float, rect: RectF): Float =
+        rect.top + ((LAT_TOP_F - latDeg) / LAT_SPAN_F) * rect.height()
+
+    private companion object {
+        const val TICK_MS = 60_000L
+        const val BREATHE_DURATION_MS = 1900L
+        const val SHADOW_W = 140
+        const val SHADOW_H = 70
+        const val LAT_TOP = 84.0
+        const val LAT_SPAN = 160.0 // 84°N down to 76°S
+        const val LAT_TOP_F = 84f
+        const val LAT_SPAN_F = 160f
+
+        // Apple Light palette (bright daylight, deep night contrast).
+        const val LIGHT_OCEAN_TOP = 0xFFB4D4F7.toInt()
+        const val LIGHT_OCEAN_BOTTOM = 0xFFD0E7FC.toInt()
+        const val LIGHT_LAND_FILL = 0xFFF8FAFD.toInt()
+        const val LIGHT_LAND_STROKE = 0xC09BB6D6.toInt()
+
+        // Apple Dark palette (deep obsidian ocean, crisp cool-slate daylight land, near-black night).
+        const val DARK_OCEAN_TOP = 0xFF0C111B.toInt()
+        const val DARK_OCEAN_BOTTOM = 0xFF121A28.toInt()
+        const val DARK_LAND_FILL = 0xFF4E5D75.toInt()
+        const val DARK_LAND_STROKE = 0x996C7E99.toInt()
+
+        // Apple HIG system green.
+        const val APPLE_GREEN_LIGHT = 0xFF34C759.toInt()
+        const val APPLE_GREEN_DARK = 0xFF30D158.toInt()
+
+        // Simplified equirectangular world continent polygons: interleaved (lon, lat) degrees.
+        val CONTINENTS: Array<FloatArray> = arrayOf(
+            // North America
+            floatArrayOf(
+                -168f, 66f, -162f, 70f, -156f, 71f, -141f, 70f, -130f, 70f, -120f, 69f, -110f, 68f,
+                -95f, 69f, -88f, 68f, -82f, 65f, -78f, 62f, -64f, 60f, -55f, 52f, -60f, 46f,
+                -67f, 45f, -70f, 42f, -75f, 38f, -76f, 35f, -81f, 31f, -80f, 25f, -82f, 25f,
+                -83f, 29f, -89f, 30f, -97f, 26f, -97f, 22f, -95f, 19f, -90f, 21f, -87f, 21f,
+                -88f, 16f, -83f, 15f, -83f, 10f, -78f, 8f, -80f, 8f, -85f, 10f, -92f, 14f,
+                -105f, 20f, -110f, 24f, -114f, 31f, -117f, 32f, -121f, 35f, -124f, 40f, -124f, 48f,
+                -130f, 54f, -138f, 59f, -148f, 60f, -154f, 58f, -162f, 55f, -166f, 60f, -165f, 64f,
+            ),
+            // Canadian Arctic — Victoria & Banks combined western islands
+            floatArrayOf(
+                -124f, 72f, -118f, 74f, -108f, 74f, -102f, 72f, -103f, 69f, -114f, 69f, -123f, 70f,
+            ),
+            // Canadian Arctic — Baffin & Foxe Basin combined eastern island mass
+            floatArrayOf(
+                -86f, 71f, -82f, 74f, -73f, 73f, -64f, 67f, -65f, 63f, -72f, 63f, -78f, 66f, -84f, 69f,
+            ),
+            // Canadian High Arctic — Ellesmere, Devon & Queen Elizabeth combined northern cap
+            floatArrayOf(
+                -115f, 76f, -100f, 79f, -84f, 82f, -68f, 82f, -69f, 78f, -78f, 75f, -95f, 75f, -112f, 75f,
+            ),
+            // Greenland
+            floatArrayOf(-44f, 60f, -52f, 65f, -55f, 72f, -68f, 77f, -60f, 82f, -35f, 83f, -18f, 81f, -19f, 74f, -24f, 70f, -38f, 65f),
+            // Svalbard & Novaya Zemlya (northern Eurasian Arctic balance)
+            floatArrayOf(11f, 77f, 16f, 80f, 26f, 80f, 24f, 77f, 15f, 76f),
+            floatArrayOf(53f, 71f, 56f, 75f, 66f, 77f, 68f, 75f, 58f, 71f),
+            // Caribbean
+            floatArrayOf(-85f, 22f, -80f, 23f, -74f, 20f, -77f, 20f, -83f, 22f),
+            // South America
+            floatArrayOf(
+                -78f, 9f, -72f, 12f, -62f, 10f, -50f, 1f, -35f, -6f, -38f, -13f, -40f, -22f,
+                -48f, -26f, -53f, -34f, -58f, -38f, -65f, -43f, -68f, -52f, -69f, -55f, -74f, -52f,
+                -73f, -42f, -71f, -30f, -70f, -18f, -76f, -14f, -81f, -5f, -80f, 1f, -78f, 5f,
+            ),
+            // Great Britain & Ireland
+            floatArrayOf(-6f, 50f, -5f, 54f, -6f, 58f, -2f, 58f, 1f, 53f, 1f, 51f),
+            // Iceland
+            floatArrayOf(-24f, 64f, -22f, 66f, -14f, 66f, -14f, 64f),
+            // Eurasia
+            floatArrayOf(
+                -9f, 37f, -9f, 43f, -2f, 43f, -4f, 48f, 2f, 51f, 8f, 54f, 10f, 57f, 5f, 60f,
+                8f, 64f, 16f, 69f, 28f, 71f, 33f, 69f, 41f, 66f, 44f, 68f, 60f, 70f, 72f, 73f,
+                90f, 74f, 105f, 77f, 125f, 73f, 145f, 71f, 168f, 69f, 179f, 66f, 170f, 60f, 162f, 60f,
+                158f, 52f, 154f, 56f, 142f, 54f, 140f, 46f, 131f, 43f, 129f, 35f, 126f, 38f, 122f, 40f,
+                120f, 35f, 122f, 30f, 119f, 24f, 110f, 20f, 108f, 16f, 109f, 11f, 104f, 10f, 100f, 13f,
+                103f, 1f, 100f, 6f, 97f, 16f, 92f, 21f, 88f, 22f, 80f, 13f, 77f, 8f, 73f, 19f,
+                68f, 24f, 61f, 25f, 56f, 27f, 50f, 30f, 52f, 24f, 59f, 22f, 52f, 15f, 44f, 13f,
+                40f, 20f, 35f, 28f, 32f, 31f, 36f, 36f, 27f, 37f, 26f, 41f, 23f, 37f, 19f, 40f,
+                14f, 45f, 16f, 40f, 12f, 42f, 8f, 44f, 3f, 42f, -5f, 36f,
+            ),
+            // Africa
+            floatArrayOf(
+                -17f, 15f, -16f, 21f, -10f, 30f, -6f, 36f, 3f, 37f, 11f, 37f, 11f, 33f, 20f, 32f,
+                25f, 31f, 32f, 31f, 35f, 26f, 40f, 18f, 43f, 12f, 51f, 12f, 49f, 5f, 41f, -2f,
+                40f, -11f, 35f, -19f, 33f, -26f, 26f, -34f, 18f, -34f, 15f, -26f, 12f, -17f, 12f, -6f,
+                9f, 4f, 2f, 6f, -8f, 5f, -15f, 11f,
+            ),
+            // Madagascar
+            floatArrayOf(49f, -12f, 50f, -16f, 47f, -25f, 44f, -25f, 44f, -18f, 48f, -13f),
+            // Japan
+            floatArrayOf(130f, 31f, 132f, 34f, 137f, 35f, 141f, 38f, 145f, 44f, 141f, 45f, 139f, 39f, 135f, 35f, 130f, 33f),
+            // Philippines
+            floatArrayOf(120f, 18f, 123f, 14f, 126f, 7f, 122f, 7f, 120f, 14f),
+            // Sumatra
+            floatArrayOf(95f, 5f, 100f, 2f, 105f, -6f, 103f, -6f, 97f, 1f),
+            // Java
+            floatArrayOf(106f, -6f, 114f, -8f, 114f, -9f, 106f, -7f),
+            // Borneo
+            floatArrayOf(109f, 2f, 115f, 6f, 119f, 5f, 117f, -3f, 111f, -3f),
+            // Papua New Guinea
+            floatArrayOf(131f, -2f, 141f, -2f, 150f, -10f, 147f, -10f, 139f, -8f, 133f, -4f),
+            // Australia
+            floatArrayOf(
+                114f, -22f, 122f, -17f, 130f, -12f, 136f, -12f, 136f, -15f, 142f, -11f, 146f, -18f,
+                153f, -26f, 151f, -34f, 147f, -38f, 139f, -36f, 131f, -32f, 123f, -34f, 115f, -34f, 113f, -26f,
+            ),
+            // New Zealand
+            floatArrayOf(173f, -35f, 178f, -38f, 175f, -41f, 170f, -46f, 167f, -46f, 172f, -41f, 174f, -37f),
+            // Antarctica
+            floatArrayOf(
+                -180f, -73f, -150f, -75f, -120f, -73f, -90f, -72f, -63f, -64f, -57f, -64f, -55f, -72f,
+                -30f, -74f, 0f, -70f, 35f, -69f, 70f, -68f, 110f, -66f, 145f, -67f, 170f, -72f,
+                180f, -73f, 180f, -90f, -180f, -90f,
+            ),
+        )
+    }
+}

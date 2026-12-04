@@ -1,0 +1,301 @@
+package com.whatdev.whatwidget.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.whatdev.whatwidget.WeatherCondition
+import com.whatdev.whatwidget.WeatherSnapshot
+import com.whatdev.whatwidget.WhatWidgetCardView
+import com.whatdev.whatwidget.WhatWidgetSettings
+import com.whatdev.whatwidget.WidgetKind
+import io.github.suqi8.coui.kmp.basic.SmallTitle
+import io.github.suqi8.coui.kmp.basic.Switch
+import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
+import io.github.suqi8.coui.kmp.blur.ViewBlurStyle
+import io.github.suqi8.coui.kmp.blur.couiViewBlur
+import io.github.suqi8.coui.kmp.effect.MaterialBackdropProvider
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.theme.darkColorScheme
+import io.github.suqi8.coui.kmp.theme.lightColorScheme
+
+internal class WhatWidgetColors(val dark: Boolean) {
+    val canvas = if (dark) Color.Black else Color(0xFFF0F1F2)
+    val card = if (dark) Color(0xFF1A1A1A) else Color.White
+    val primary = if (dark) Color(0xE6FFFFFF) else Color(0xE6000000)
+    val secondary = if (dark) Color(0x8AFFFFFF) else Color(0x8A000000)
+    val divider = if (dark) Color(0x2BFFFFFF) else Color(0x1A000000)
+    val accent = if (dark) Color(0xFF2196F3) else Color(0xFF007AFF)
+    val warningBg = if (dark) Color(0x33FF9800) else Color(0x22FF9800)
+    val warningText = if (dark) Color(0xFFFFB74D) else Color(0xFFE65100)
+    val okText = if (dark) Color(0xFF66BB6A) else Color(0xFF2E7D32)
+
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = accent,
+        primaryText = accent,
+        labelTheme = accent,
+        primaryTextOnPopup = accent,
+        backgroundWithCard = canvas,
+        surfaceWithCard = canvas,
+        cardBackground = card,
+        labelPrimary = primary,
+        labelSecondary = secondary,
+        divider = divider,
+        secondaryButton = if (dark) Color(0xFF303030) else Color(0xFFECEEEF),
+        sliderBackground = if (dark) Color(0xFF333333) else Color(0xFFD6D6D6),
+    )
+}
+
+@Composable
+internal fun rememberCouiBackdrop(backdrop: LayerBackdrop): MaterialBackdropProvider = remember(backdrop) {
+    MaterialBackdropProvider { spec, shape ->
+        Modifier.couiViewBlur(
+            backdrop,
+            ViewBlurStyle(spec.blurRadiusPx, spec.layer1, spec.mode1, spec.layer2, spec.mode2),
+            shape,
+        )
+    }
+}
+
+@Composable
+internal fun SectionLabel(title: String) {
+    SmallTitle(
+        text = title,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+internal fun SettingSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    enabled: Boolean = true,
+    colors: WhatWidgetColors,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) colors.primary else colors.secondary,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    color = colors.secondary,
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
+    }
+}
+
+private fun previewTimeMs(hour: Int, minute: Int): Long =
+    java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+private val PREVIEW_WEATHER_SAMPLES = listOf(
+    WeatherSnapshot(
+        currentC = 3, lowC = -7, highC = 4, condition = WeatherCondition.PARTLY_CLOUDY,
+        windSpeedKmh = 14, windDegrees = 225,
+        sunriseMs = previewTimeMs(6, 42), sunsetMs = previewTimeMs(18, 3),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(15, 25),
+    ),
+    WeatherSnapshot(
+        currentC = 19, lowC = 11, highC = 23, condition = WeatherCondition.CLEAR,
+        isNight = true, windSpeedKmh = 2, windDegrees = 180,
+        sunriseMs = previewTimeMs(6, 42), sunsetMs = previewTimeMs(18, 3),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(22, 30),
+    ),
+    WeatherSnapshot(
+        currentC = 31, lowC = 22, highC = 34, condition = WeatherCondition.CLEAR,
+        windSpeedKmh = 28, windDegrees = 315,
+        sunriseMs = previewTimeMs(6, 15), sunsetMs = previewTimeMs(19, 45),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(12, 30),
+    ),
+    WeatherSnapshot(
+        currentC = 14, lowC = 10, highC = 19, condition = WeatherCondition.RAIN,
+        windSpeedKmh = 46, windDegrees = 45,
+        sunriseMs = previewTimeMs(6, 42), sunsetMs = previewTimeMs(18, 3),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(9, 20),
+    ),
+    WeatherSnapshot(
+        currentC = -9, lowC = -15, highC = -4, condition = WeatherCondition.SNOW,
+        isNight = true, windSpeedKmh = 68, windDegrees = 135,
+        sunriseMs = previewTimeMs(7, 10), sunsetMs = previewTimeMs(17, 18),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(4, 10),
+    ),
+    WeatherSnapshot(
+        currentC = 16, lowC = 12, highC = 21, condition = WeatherCondition.THUNDERSTORM,
+        windSpeedKmh = 54, windDegrees = 270,
+        sunriseMs = previewTimeMs(6, 42), sunsetMs = previewTimeMs(18, 3),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(17, 15),
+    ),
+)
+
+@Composable
+internal fun WidgetPreviewBanner(
+    settings: WhatWidgetSettings,
+    maxTorchStrength: Int,
+    colors: WhatWidgetColors,
+    onlyKind: WidgetKind? = null,
+    showCaption: Boolean = true,
+) {
+    var previewTorchOn by remember { mutableStateOf(false) }
+    var previewTorchLevel by remember { mutableIntStateOf(1) }
+    var previewWeatherIdx by remember { mutableIntStateOf(0) }
+
+    val kinds = remember(onlyKind) {
+        if (onlyKind != null) {
+            listOf(onlyKind)
+        } else {
+            listOf(
+                WidgetKind.TEMPERATURE,
+                WidgetKind.SUN_PATH,
+                WidgetKind.SUN_MAP,
+                WidgetKind.WIND_RING,
+                WidgetKind.WIND_COMET,
+                WidgetKind.WIND_BEZEL,
+                WidgetKind.FLASHLIGHT,
+                WidgetKind.TEXT,
+            )
+        }
+    }
+    val focused = onlyKind != null
+    val cardHeight = if (focused) 92.dp else 76.dp
+    val wideWidth = if (focused) 188.dp else 156.dp
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (focused) 124.dp else 132.dp)
+                .clip(SquircleShape(24.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF2B6CE0), Color(0xFF8E5BD8), Color(0xFFFF8A65)),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = if (focused) {
+                    Modifier.padding(horizontal = 16.dp)
+                } else {
+                    Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                for (kind in kinds) {
+                    val cardMod = if (kind == WidgetKind.TEXT || kind == WidgetKind.SUN_MAP) {
+                        Modifier.width(wideWidth).height(cardHeight)
+                    } else {
+                        Modifier.size(cardHeight)
+                    }
+                    // Key on kind so switching selected widget in focused mode recreates the preview view.
+                    androidx.compose.runtime.key(kind) {
+                        AndroidView(
+                            factory = { ctx ->
+                                WhatWidgetCardView(ctx, kind).apply {
+                                    when {
+                                        kind == WidgetKind.FLASHLIGHT -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                if (!previewTorchOn) {
+                                                    previewTorchOn = true
+                                                    previewTorchLevel = 1
+                                                } else if (previewTorchLevel < maxTorchStrength) {
+                                                    previewTorchLevel += 1
+                                                } else {
+                                                    previewTorchOn = false
+                                                }
+                                                setTorchState(previewTorchOn, previewTorchLevel, maxTorchStrength)
+                                            }
+                                        }
+                                        kind.isWeather -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewWeatherIdx = (previewWeatherIdx + 1) % PREVIEW_WEATHER_SAMPLES.size
+                                                setWeather(PREVIEW_WEATHER_SAMPLES[previewWeatherIdx])
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            update = { view ->
+                                view.render(settings)
+                                when {
+                                    kind == WidgetKind.FLASHLIGHT ->
+                                        view.setTorchState(previewTorchOn, previewTorchLevel, maxTorchStrength)
+                                    kind.isWeather ->
+                                        view.setWeather(PREVIEW_WEATHER_SAMPLES[previewWeatherIdx])
+                                }
+                            },
+                            modifier = cardMod,
+                        )
+                    }
+                }
+            }
+        }
+        if (showCaption) {
+            Text(
+                text = if (focused) {
+                    "Tap preview to cycle sample states · real ColorOS glass renders on lock screen"
+                } else {
+                    "Scroll & tap widgets to preview states · real ColorOS glass renders on lock screen"
+                },
+                fontSize = 12.sp,
+                color = colors.secondary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}

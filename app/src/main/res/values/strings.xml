@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WhatWidget</string>
+    <string name="module_description">Custom ColorOS 17 lock screen widgets with native glass blur and contour glow.</string>
+</resources>

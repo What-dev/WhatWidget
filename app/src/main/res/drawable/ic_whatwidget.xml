@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon and ColorOS lock screen widget picker group icon for WhatWidget. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Dark slate squircle backdrop -->
+    <path android:pathData="M14,2 L34,2 A12,12 0,0 1,46 14 L46,34 A12,12 0,0 1,34 46 L14,46 A12,12 0,0 1,2 34 L2,14 A12,12 0,0 1,14 2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="46"
+                android:startX="24"
+                android:startY="2"
+                android:type="linear">
+                <item android:color="#FF222A3E" android:offset="0.0" />
+                <item android:color="#FF161C2A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle glass rim -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14,2.8 L34,2.8 A11.2,11.2 0,0 1,45.2 14 L45.2,34 A11.2,11.2 0,0 1,34 45.2 L14,45.2 A11.2,11.2 0,0 1,2.8 34 L2.8,14 A11.2,11.2 0,0 1,14 2.8 Z"
+        android:strokeColor="#48FFFFFF"
+        android:strokeWidth="1.0" />
+
+    <!-- 270° open temperature-gradient gauge arc (rotated 90° so sweep seam sits in the empty 6-o'clock gap) -->
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="90">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M34.75,34.75 A15.2,15.2 0,1 1,34.75 13.25"
+            android:strokeLineCap="round"
+            android:strokeWidth="4.4">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:centerX="24"
+                    android:centerY="24"
+                    android:type="sweep">
+                    <item android:color="#FF38BDF8" android:offset="0.000" />
+                    <item android:color="#FF38BDF8" android:offset="0.125" />
+                    <item android:color="#FF22D3EE" android:offset="0.290" />
+                    <item android:color="#FF34D399" android:offset="0.460" />
+                    <item android:color="#FFFACC15" android:offset="0.630" />
+                    <item android:color="#FFFB923C" android:offset="0.770" />
+                    <item android:color="#FFEF4444" android:offset="0.875" />
+                    <item android:color="#FFEF4444" android:offset="1.000" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Overhanging white gauge indicator dot -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37.08,13.11 A3.15,3.15 0,1 1,37.07 13.11 Z" />
+
+    <!-- Crisp white sun icon nestled in the bottom gap -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,34.7 A2.5,2.5 0,1 1,23.99 34.7 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,33.4 L24,31.9 M24,41.0 L24,42.5 M20.2,37.2 L18.7,37.2 M27.8,37.2 L29.3,37.2 M21.31,34.51 L20.25,33.45 M26.69,39.89 L27.75,40.95 M26.69,34.51 L27.75,33.45 M21.31,39.89 L20.25,40.95"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.25" />
+</vector>

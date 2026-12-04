@@ -1,0 +1,431 @@
+package com.whatdev.whatwidget
+
+import android.content.SharedPreferences
+import android.graphics.Color
+import kotlin.math.roundToInt
+
+/**
+ * Identity, constants, and shared settings for WhatWidget across the config app and the hooked
+ * ColorOS host processes (`com.android.systemui` and `com.oplus.wallpapers`).
+ */
+object WhatWidgetSpec {
+    const val PACKAGE = "com.whatdev.whatwidget"
+    const val GROUP_LABEL = "WhatWidget"
+    const val TAG = "WhatWidget"
+    const val VERSION = "1.0.0"
+    const val GITHUB_URL = "https://github.com/What-dev/WhatWidget"
+    const val RELEASES_URL = "https://github.com/What-dev/WhatWidget/releases"
+
+    const val SYSTEM_UI = "com.android.systemui"
+    const val EDITOR = "com.oplus.wallpapers"
+    const val WIDGET_PLUGIN = "com.oplus.keyguard.style.widgets"
+
+    /** Lock screen display area bitmask in `CardConfigInfo`. */
+    const val DISPLAY_AREA_LOCK_SCREEN = 64
+
+    /** Corner radius as a percentage of the card's short edge (matches stock ColorOS cards). */
+    const val CORNER_PERCENT = 27
+
+    /** Live lock screen cards receive cardIds above this threshold; editor previews do not. */
+    const val BASE_CARD_ID = 1_000_000
+
+    /** ColorOS Pantanal size codes verified against `CardCenterViewModel.getCardSize`. */
+    const val SIZE_1X1 = 10
+    const val SIZE_2X1 = 5
+}
+
+enum class WidgetKind(
+    val type: Int,
+    val key: String,
+    val colorOsSize: Int,
+    val label: String,
+    val sizeLabel: String,
+) {
+    /** 1x1 square flashlight toggle ("WHW\x45"). */
+    FLASHLIGHT(0x57485745, "flashlight", WhatWidgetSpec.SIZE_1X1, "Flashlight", "1×1"),
+
+    /** 2x1 wide custom text card ("WHW\x46"). */
+    TEXT(0x57485746, "text", WhatWidgetSpec.SIZE_2X1, "Text", "2×1"),
+
+    /** 1x1 iOS complication-style open-gauge temperature widget ("WHW\x47"). */
+    TEMPERATURE(0x57485747, "temperature", WhatWidgetSpec.SIZE_1X1, "Temperature", "1×1"),
+
+    /** 1x1 full circular orange gauge with centered speed & overhanging white heading dot ("WHW\x49"). */
+    WIND_RING(0x57485749, "wind_ring", WhatWidgetSpec.SIZE_1X1, "Wind Ring", "1×1"),
+
+    /** 1x1 tapered speed-colored comet tailwind ring with overhanging white heading dot ("WHW\x4A"). */
+    WIND_COMET(0x5748574A, "wind_comet", WhatWidgetSpec.SIZE_1X1, "Wind Comet", "1×1"),
+
+    /** 1x1 watch-bezel wind dial whose ticks fade to transparent by 130° ("WHW\x4B"). */
+    WIND_BEZEL(0x5748574B, "wind_bezel", WhatWidgetSpec.SIZE_1X1, "Wind Dial", "1×1"),
+
+    /** 1x1 sunrise/sunset solar-path wave complication ("WHW\x4C"). */
+    SUN_PATH(0x5748574C, "sun_path", WhatWidgetSpec.SIZE_1X1, "Sun Path", "1×1"),
+
+    /** 2x1 Apple-styled world day/night terminator sun map ("WHW\x4D"). */
+    SUN_MAP(0x5748574D, "sun_map", WhatWidgetSpec.SIZE_2X1, "Sun Map", "2×1");
+
+    val isWeather: Boolean
+        get() = this == TEMPERATURE ||
+            this == WIND_RING ||
+            this == WIND_COMET ||
+            this == WIND_BEZEL ||
+            this == SUN_PATH ||
+            this == SUN_MAP
+
+    val url: String = "whatwidget://${WhatWidgetSpec.PACKAGE}/$key"
+
+    companion object {
+        fun fromType(type: Int): WidgetKind? = entries.firstOrNull { it.type == type }
+
+        fun fromKey(key: String): WidgetKind? = entries.firstOrNull { it.key == key }
+    }
+}
+
+enum class BackgroundMode(val key: String, val label: String) {
+    /** Native ColorOS 17 XCard material: dynamic wallpaper tint, glass blur, and contour glow. */
+    STOCK("stock", "Stock Glass"),
+
+    /** Pure SurfaceFlinger frosted window blur (`com.oplus.posteffect.BlurDrawable`). */
+    BLUR("blur", "Pure Blur"),
+
+    /** Custom solid (or translucent) color card background. */
+    SOLID("solid", "Solid Color");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: STOCK
+    }
+}
+
+enum class FlashlightBrightnessMode(val key: String, val label: String) {
+    /** Keep the system / Quick Settings flashlight brightness (`setTorchMode`). */
+    SYSTEM("system", "System"),
+
+    /** Cycle through brightness steps on each tap (`Off → 1 → … → Max → Off`). */
+    CYCLE("cycle", "Cycle");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+enum class CardShape(val key: String, val label: String) {
+    /** Keeps ColorOS's stock squircle (leaves host corners untouched for other modules). */
+    DEFAULT("default", "Default"),
+
+    /** Circle on 1×1 widgets, pill on 2×1 widgets. */
+    PILL("pill", "Circle / Pill");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+enum class OtherWidgetsMode(val key: String, val label: String) {
+    /** Leaves stock and third-party lock screen widgets completely untouched. */
+    UNTOUCHED("untouched", "Off"),
+
+    /** Inherits shape & background style from General defaults. */
+    GENERAL("general", "Follow General"),
+
+    /** Uses an independent custom appearance for stock & third-party widgets. */
+    CUSTOM("custom", "Custom");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: UNTOUCHED
+    }
+}
+
+enum class TemperatureUnit(val key: String, val label: String) {
+    CELSIUS("c", "°C"),
+    FAHRENHEIT("f", "°F");
+
+    fun convertFromCelsius(celsius: Int): Int =
+        if (this == FAHRENHEIT) (celsius * 9f / 5f + 32f).roundToInt() else celsius
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: CELSIUS
+    }
+}
+
+enum class WindSpeedUnit(val key: String, val label: String) {
+    KMH("kmh", "km/h"),
+    MPH("mph", "mph");
+
+    fun convertFromKmh(kmh: Int): Int =
+        if (this == MPH) (kmh * 0.621371f).roundToInt() else kmh
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: KMH
+    }
+}
+
+enum class GaugeColorMode(val key: String, val label: String) {
+    /** Data-mapped color gradient (e.g., cold→hot for temperature, calm→gale for wind). */
+    DEFAULT("default", "Default"),
+
+    /** Uses the widget's foreground/icon color. */
+    FOLLOW_ICON("follow_icon", "Follow Icon Color");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+enum class WindRingColorMode(val key: String, val label: String) {
+    /** Classic orange full circular gauge. */
+    ORANGE("orange", "Orange"),
+
+    /** Speed-mapped Beaufort palette (white → green → yellow → orange → red). */
+    WIND_LEVEL("wind_level", "Wind Level"),
+
+    /** User-chosen custom ring color. */
+    CUSTOM("custom", "Custom");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: ORANGE
+    }
+}
+
+enum class SunMapThemeMode(val key: String, val label: String) {
+    /** Automatically switches Light/Dark based on whether the user's location is in daylight. */
+    AUTO("auto", "Auto"),
+
+    /** Always use Apple Light map palette. */
+    LIGHT("light", "Light"),
+
+    /** Always use Apple Dark map palette. */
+    DARK("dark", "Dark");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+data class WeatherSnapshot(
+    val currentC: Int,
+    val lowC: Int,
+    val highC: Int,
+    val condition: WeatherCondition,
+    val isNight: Boolean = false,
+    val windSpeedKmh: Int = 0,
+    val windDegrees: Int = 0,
+    val sunriseMs: Long = 0L,
+    val sunsetMs: Long = 0L,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val previewNowMs: Long? = null,
+)
+
+enum class WeatherCondition {
+    CLEAR,
+    PARTLY_CLOUDY,
+    CLOUDY,
+    RAIN,
+    THUNDERSTORM,
+    SNOW,
+    FOG,
+    WINDY,
+}
+
+data class WidgetAppearance(
+    val backgroundMode: BackgroundMode = BackgroundMode.STOCK,
+    val shape: CardShape = CardShape.DEFAULT,
+    val contourGlow: Boolean = true,
+    val solidBackgroundColor: Int = DEFAULT_SOLID_BG,
+    val useCustomForegroundColor: Boolean = false,
+    val foregroundColor: Int = Color.WHITE,
+) {
+    fun writeTo(editor: SharedPreferences.Editor, prefix: String): SharedPreferences.Editor = editor
+        .putString("${prefix}style", backgroundMode.key)
+        .putString("${prefix}shape", shape.key)
+        .putBoolean("${prefix}contour_glow", contourGlow)
+        .putInt("${prefix}solid_bg", solidBackgroundColor)
+        .putBoolean("${prefix}custom_fg", useCustomForegroundColor)
+        .putInt("${prefix}fg_color", foregroundColor)
+
+    companion object {
+        const val DEFAULT_SOLID_BG = 0xCC1E222B.toInt()
+
+        fun read(prefs: SharedPreferences, prefix: String): WidgetAppearance = WidgetAppearance(
+            backgroundMode = BackgroundMode.of(prefs.getString("${prefix}style", null)),
+            shape = CardShape.of(prefs.getString("${prefix}shape", null)),
+            contourGlow = prefs.getBoolean("${prefix}contour_glow", true),
+            solidBackgroundColor = prefs.getInt("${prefix}solid_bg", DEFAULT_SOLID_BG),
+            useCustomForegroundColor = prefs.getBoolean("${prefix}custom_fg", false),
+            foregroundColor = prefs.getInt("${prefix}fg_color", Color.WHITE),
+        )
+    }
+}
+
+data class WhatWidgetSettings(
+    val globalAppearance: WidgetAppearance = WidgetAppearance(),
+    val otherWidgetsMode: OtherWidgetsMode = OtherWidgetsMode.UNTOUCHED,
+    val otherWidgetsAppearance: WidgetAppearance? = null,
+    val overrides: Map<WidgetKind, WidgetAppearance> = emptyMap(),
+    val text: String = DEFAULT_TEXT,
+    val flashlightMode: FlashlightBrightnessMode = FlashlightBrightnessMode.SYSTEM,
+    val flashlightCycleQuickOff: Boolean = true,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    val temperatureShowDegree: Boolean = true,
+    val temperatureGaugeColor: GaugeColorMode = GaugeColorMode.DEFAULT,
+    val windUnit: WindSpeedUnit = WindSpeedUnit.KMH,
+    val windArrowColor: GaugeColorMode = GaugeColorMode.DEFAULT,
+    val windRingColorMode: WindRingColorMode = WindRingColorMode.ORANGE,
+    val windRingCustomColor: Int = DEFAULT_WIND_RING_ORANGE,
+    val sunPathShowSky: Boolean = true,
+    val sunPathCircularSky: Boolean = false,
+    val sunPathShowTime: Boolean = true,
+    val sunPathCustomWaveColor: Boolean = false,
+    val sunPathWaveColor: Int = Color.WHITE,
+    val sunPathCustomDotColor: Boolean = false,
+    val sunPathDotColor: Int = Color.WHITE,
+    val sunPathCustomTimeColor: Boolean = false,
+    val sunPathTimeColor: Int = Color.WHITE,
+    val sunMapThemeMode: SunMapThemeMode = SunMapThemeMode.AUTO,
+    val sunMapShowLocationDot: Boolean = true,
+    val sunMapShowSunMarker: Boolean = true,
+    val lockScreenLongPressMenu: Boolean = true,
+) {
+    fun hasOverride(kind: WidgetKind): Boolean = kind in overrides
+
+    fun effectiveOtherWidgetsAppearance(): WidgetAppearance? = when (otherWidgetsMode) {
+        OtherWidgetsMode.UNTOUCHED -> null
+        OtherWidgetsMode.GENERAL -> globalAppearance
+        OtherWidgetsMode.CUSTOM -> otherWidgetsAppearance ?: globalAppearance
+    }
+
+    fun effectiveAppearance(kind: WidgetKind): WidgetAppearance = overrides[kind] ?: globalAppearance
+
+    fun displayText(): String = text.ifBlank { DEFAULT_TEXT }
+
+    fun writeTo(editor: SharedPreferences.Editor): SharedPreferences.Editor {
+        editor.putString(KEY_TEXT, text)
+        editor.putString(KEY_FLASHLIGHT_MODE, flashlightMode.key)
+        editor.putBoolean(KEY_FLASHLIGHT_QUICK_OFF, flashlightCycleQuickOff)
+        editor.putString(KEY_TEMP_UNIT, temperatureUnit.key)
+        editor.putBoolean(KEY_TEMP_SHOW_DEGREE, temperatureShowDegree)
+        editor.putString(KEY_TEMP_GAUGE_COLOR, temperatureGaugeColor.key)
+        editor.putString(KEY_WIND_UNIT, windUnit.key)
+        editor.putString(KEY_WIND_ARROW_COLOR, windArrowColor.key)
+        editor.putString(KEY_WIND_RING_COLOR_MODE, windRingColorMode.key)
+        editor.putInt(KEY_WIND_RING_CUSTOM_COLOR, windRingCustomColor)
+        editor.putBoolean(KEY_SUN_SHOW_SKY, sunPathShowSky)
+        editor.putBoolean(KEY_SUN_CIRCULAR_SKY, sunPathCircularSky)
+        editor.putBoolean(KEY_SUN_SHOW_TIME, sunPathShowTime)
+        editor.putBoolean(KEY_SUN_CUSTOM_WAVE, sunPathCustomWaveColor)
+        editor.putInt(KEY_SUN_WAVE_COLOR, sunPathWaveColor)
+        editor.putBoolean(KEY_SUN_CUSTOM_DOT, sunPathCustomDotColor)
+        editor.putInt(KEY_SUN_DOT_COLOR, sunPathDotColor)
+        editor.putBoolean(KEY_SUN_CUSTOM_TIME, sunPathCustomTimeColor)
+        editor.putInt(KEY_SUN_TIME_COLOR, sunPathTimeColor)
+        editor.putString(KEY_SUN_MAP_THEME, sunMapThemeMode.key)
+        editor.putBoolean(KEY_SUN_MAP_SHOW_DOT, sunMapShowLocationDot)
+        editor.putBoolean(KEY_SUN_MAP_SHOW_SUN, sunMapShowSunMarker)
+        editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
+        editor.putString(KEY_OTHER_WIDGETS_MODE, otherWidgetsMode.key)
+        editor.putBoolean(KEY_OTHER_WIDGETS_OVERRIDE, otherWidgetsMode == OtherWidgetsMode.CUSTOM)
+        otherWidgetsAppearance?.writeTo(editor, OTHER_WIDGETS_PREFIX)
+        globalAppearance.writeTo(editor, prefix = "")
+        for (kind in WidgetKind.entries) {
+            val override = overrides[kind]
+            val prefix = "widget_${kind.key}_"
+            editor.putBoolean("${prefix}override", override != null)
+            if (override != null) {
+                override.writeTo(editor, prefix)
+            }
+        }
+        return editor
+    }
+
+    companion object {
+        const val PREFERENCES = "whatwidget"
+        const val KEY_TEXT = "text"
+        const val KEY_FLASHLIGHT_MODE = "flashlight_mode"
+        const val KEY_FLASHLIGHT_QUICK_OFF = "flashlight_cycle_quick_off"
+        const val KEY_TEMP_UNIT = "temperature_unit"
+        const val KEY_TEMP_SHOW_DEGREE = "temperature_show_degree"
+        const val KEY_TEMP_GAUGE_COLOR = "temperature_gauge_color"
+        const val KEY_WIND_UNIT = "wind_unit"
+        const val KEY_WIND_ARROW_COLOR = "wind_arrow_color"
+        const val KEY_WIND_RING_COLOR_MODE = "wind_ring_color_mode"
+        const val KEY_WIND_RING_CUSTOM_COLOR = "wind_ring_custom_color"
+        const val KEY_SUN_SHOW_SKY = "sun_path_show_sky"
+        const val KEY_SUN_CIRCULAR_SKY = "sun_path_circular_sky"
+        const val KEY_SUN_SHOW_TIME = "sun_path_show_time"
+        const val KEY_SUN_CUSTOM_WAVE = "sun_path_custom_wave_color"
+        const val KEY_SUN_WAVE_COLOR = "sun_path_wave_color"
+        const val KEY_SUN_CUSTOM_DOT = "sun_path_custom_dot_color"
+        const val KEY_SUN_DOT_COLOR = "sun_path_dot_color"
+        const val KEY_SUN_CUSTOM_TIME = "sun_path_custom_time_color"
+        const val KEY_SUN_TIME_COLOR = "sun_path_time_color"
+        const val KEY_SUN_MAP_THEME = "sun_map_theme_mode"
+        const val KEY_SUN_MAP_SHOW_DOT = "sun_map_show_location_dot"
+        const val KEY_SUN_MAP_SHOW_SUN = "sun_map_show_sun_marker"
+        const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
+        const val OTHER_WIDGETS_PREFIX = "other_widgets_"
+        const val KEY_OTHER_WIDGETS_MODE = "${OTHER_WIDGETS_PREFIX}mode"
+        const val KEY_OTHER_WIDGETS_OVERRIDE = "${OTHER_WIDGETS_PREFIX}override"
+        const val DEFAULT_WIND_RING_ORANGE = 0xFFFF9500.toInt()
+        const val DEFAULT_TEXT = "WhatWidget"
+        const val TEXT_LIMIT = 80
+
+        fun read(prefs: SharedPreferences?): WhatWidgetSettings {
+            if (prefs == null) return WhatWidgetSettings()
+            return runCatching {
+                val global = WidgetAppearance.read(prefs, prefix = "")
+                val otherMode = if (prefs.contains(KEY_OTHER_WIDGETS_MODE)) {
+                    OtherWidgetsMode.of(prefs.getString(KEY_OTHER_WIDGETS_MODE, null))
+                } else if (prefs.getBoolean(KEY_OTHER_WIDGETS_OVERRIDE, false)) {
+                    OtherWidgetsMode.CUSTOM
+                } else {
+                    OtherWidgetsMode.UNTOUCHED
+                }
+                val otherAppearance = if (otherMode == OtherWidgetsMode.CUSTOM ||
+                    prefs.getBoolean(KEY_OTHER_WIDGETS_OVERRIDE, false)
+                ) {
+                    WidgetAppearance.read(prefs, OTHER_WIDGETS_PREFIX)
+                } else {
+                    null
+                }
+                val overrides = buildMap {
+                    for (kind in WidgetKind.entries) {
+                        val prefix = "widget_${kind.key}_"
+                        if (prefs.getBoolean("${prefix}override", false)) {
+                            put(kind, WidgetAppearance.read(prefs, prefix))
+                        }
+                    }
+                }
+                WhatWidgetSettings(
+                    globalAppearance = global,
+                    otherWidgetsMode = otherMode,
+                    otherWidgetsAppearance = otherAppearance,
+                    overrides = overrides,
+                    text = prefs.getString(KEY_TEXT, null) ?: DEFAULT_TEXT,
+                    flashlightMode = FlashlightBrightnessMode.of(prefs.getString(KEY_FLASHLIGHT_MODE, null)),
+                    flashlightCycleQuickOff = prefs.getBoolean(KEY_FLASHLIGHT_QUICK_OFF, true),
+                    temperatureUnit = TemperatureUnit.of(prefs.getString(KEY_TEMP_UNIT, null)),
+                    temperatureShowDegree = prefs.getBoolean(KEY_TEMP_SHOW_DEGREE, true),
+                    temperatureGaugeColor = GaugeColorMode.of(prefs.getString(KEY_TEMP_GAUGE_COLOR, null)),
+                    windUnit = WindSpeedUnit.of(prefs.getString(KEY_WIND_UNIT, null)),
+                    windArrowColor = GaugeColorMode.of(prefs.getString(KEY_WIND_ARROW_COLOR, null)),
+                    windRingColorMode = WindRingColorMode.of(prefs.getString(KEY_WIND_RING_COLOR_MODE, null)),
+                    windRingCustomColor = prefs.getInt(KEY_WIND_RING_CUSTOM_COLOR, DEFAULT_WIND_RING_ORANGE),
+                    sunPathShowSky = prefs.getBoolean(KEY_SUN_SHOW_SKY, true),
+                    sunPathCircularSky = prefs.getBoolean(KEY_SUN_CIRCULAR_SKY, false),
+                    sunPathShowTime = prefs.getBoolean(KEY_SUN_SHOW_TIME, true),
+                    sunPathCustomWaveColor = prefs.getBoolean(KEY_SUN_CUSTOM_WAVE, false),
+                    sunPathWaveColor = prefs.getInt(KEY_SUN_WAVE_COLOR, Color.WHITE),
+                    sunPathCustomDotColor = prefs.getBoolean(KEY_SUN_CUSTOM_DOT, false),
+                    sunPathDotColor = prefs.getInt(KEY_SUN_DOT_COLOR, Color.WHITE),
+                    sunPathCustomTimeColor = prefs.getBoolean(KEY_SUN_CUSTOM_TIME, false),
+                    sunPathTimeColor = prefs.getInt(KEY_SUN_TIME_COLOR, Color.WHITE),
+                    sunMapThemeMode = SunMapThemeMode.of(prefs.getString(KEY_SUN_MAP_THEME, null)),
+                    sunMapShowLocationDot = prefs.getBoolean(KEY_SUN_MAP_SHOW_DOT, true),
+                    sunMapShowSunMarker = prefs.getBoolean(KEY_SUN_MAP_SHOW_SUN, true),
+                    lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
+                )
+            }.getOrDefault(WhatWidgetSettings())
+        }
+    }
+}

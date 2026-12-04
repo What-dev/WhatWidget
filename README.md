@@ -4,14 +4,9 @@ Custom lock screen widgets and lock screen enhancements for **ColorOS 17** (Andr
 
 ## Widgets
 
-- **Temperature (1×1)**: Open-gauge complication showing live temperature, today's low–high gradient bar with indicator dot, and weather icon (`°C`/`°F`, degree symbol toggle, gauge color options). Tap on lock screen to unlock and open Weather.
-- **Sun Path (1×1)**: Solar-path wave graph tracking the real sun position across the horizon using ColorOS Weather's sunrise & sunset times, with an optional inset Day (blue sky) / Night (starry sky) backdrop, upcoming sunrise/sunset time toggle, and independent custom colors for the wave, sun dot, and time.
-- **Sun Map (2×1)**: World day/night terminator map with smooth twilight shading, automatic Light/Dark theme switching based on daylight at your location, a breathing green location beacon, and an optional subsolar sun marker.
-- **Wind Ring (1×1)**: Full circular gauge with centered wind speed and an overhanging white heading dot—supports classic Orange, speed-mapped Wind Level colors, or a Custom ring color.
-- **Wind Comet (1×1)**: Tapered speed-colored comet arc streaming into an overhanging white heading dot.
-- **Wind Dial (1×1)**: 36-tick compass bezel whose dashes fade smoothly to transparent at 130° away from the wind heading, with an orbiting speed-colored pointer.
-- **Flashlight (1×1)**: Tap directly on the lock screen to toggle the rear LED flashlight without unlocking—supports System brightness or multi-step Cycle brightness with an optional 3-second quick-off toggle.
-- **Custom Text (2×1)**: Customizable glass text card on your lock screen.
+WhatWidget includes 8 custom lock screen widgets (**Temperature**, **Sun Path**, **Sun Map**, **Wind Ring**, **Wind Comet**, **Wind Dial**, **Flashlight**, and **Custom Text**).
+
+👉 **[View full Widgets Guide →](WIDGETS.md)**
 
 ## Additional Features
 

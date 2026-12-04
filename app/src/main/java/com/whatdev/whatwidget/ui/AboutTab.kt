@@ -3,16 +3,20 @@ package com.whatdev.whatwidget.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,11 +25,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.whatdev.whatwidget.R
+import com.whatdev.whatwidget.UpdateState
 import com.whatdev.whatwidget.WhatWidgetSpec
+import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Text
@@ -35,6 +42,9 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 internal fun AboutTab(
     colors: WhatWidgetColors,
     bottomInset: Dp,
+    updateState: UpdateState,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
     fun openUrl(url: String) {
@@ -90,6 +100,144 @@ internal fun AboutTab(
             }
         }
 
+        SectionLabel("App Updates")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (updateState) {
+                    UpdateState.Idle,
+                    UpdateState.Checking,
+                    -> {
+                        Text(
+                            text = "Checking for updates…",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                        )
+                        Text(
+                            text = "Querying GitHub Releases for the latest version",
+                            fontSize = 13.sp,
+                            color = colors.secondary,
+                        )
+                    }
+                    is UpdateState.UpToDate -> {
+                        Text(
+                            text = "Up to date · v${updateState.currentVersion}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.okText,
+                        )
+                        Text(
+                            text = "You're running the latest WhatWidget release.",
+                            fontSize = 13.sp,
+                            color = colors.secondary,
+                        )
+                        Button(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Check for Updates")
+                        }
+                    }
+                    is UpdateState.Available -> {
+                        val rel = updateState.release
+                        Text(
+                            text = "Update available · ${rel.tagName}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accent,
+                        )
+                        if (rel.notes.isNotBlank()) {
+                            Text(
+                                text = rel.notes,
+                                fontSize = 13.sp,
+                                color = colors.secondary,
+                                maxLines = 6,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Text(
+                                text = "Ready to download ${rel.apkName}",
+                                fontSize = 13.sp,
+                                color = colors.secondary,
+                            )
+                        }
+                        Button(
+                            onClick = onStartUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Update to ${rel.tagName}")
+                        }
+                    }
+                    is UpdateState.Downloading -> {
+                        val pct = updateState.progressPercent.coerceIn(0, 100)
+                        Text(
+                            text = "Downloading ${updateState.release.tagName}… $pct%",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.divider),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction = (pct / 100f).coerceIn(0.03f, 1f))
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.accent),
+                            )
+                        }
+                    }
+                    is UpdateState.ReadyToInstall -> {
+                        val rel = updateState.release
+                        Text(
+                            text = "Downloaded ${rel.tagName}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.okText,
+                        )
+                        Text(
+                            text = "Tap below to open the Android system update prompt.",
+                            fontSize = 13.sp,
+                            color = colors.secondary,
+                        )
+                        Button(
+                            onClick = onStartUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Install ${rel.tagName}")
+                        }
+                    }
+                    is UpdateState.Error -> {
+                        Text(
+                            text = "Update check failed",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.warningText,
+                        )
+                        Text(
+                            text = updateState.message,
+                            fontSize = 13.sp,
+                            color = colors.secondary,
+                        )
+                        Button(
+                            onClick = onStartUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (updateState.release != null) "Retry Download" else "Try Again")
+                        }
+                    }
+                }
+            }
+        }
+
         SectionLabel("Repository & Releases")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth()) {
@@ -102,7 +250,7 @@ internal fun AboutTab(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 AboutRow(
                     title = "Releases & Downloads",
-                    subtitle = "View latest APK releases on GitHub",
+                    subtitle = "View release notes & APKs on GitHub",
                     colors = colors,
                     onClick = { openUrl(WhatWidgetSpec.RELEASES_URL) },
                 )

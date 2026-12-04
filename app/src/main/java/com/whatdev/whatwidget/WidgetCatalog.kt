@@ -15,6 +15,7 @@ object WhatWidgetSpec {
     const val VERSION = "1.0.0"
     const val GITHUB_URL = "https://github.com/What-dev/WhatWidget"
     const val RELEASES_URL = "https://github.com/What-dev/WhatWidget/releases"
+    const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/What-dev/WhatWidget/releases/latest"
 
     const val SYSTEM_UI = "com.android.systemui"
     const val EDITOR = "com.oplus.wallpapers"

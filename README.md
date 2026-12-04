@@ -48,7 +48,7 @@ Release build (R8 minified):
 - **[immorgue/immo.yamada](https://github.com/immorgue/immo.yamada)** — Pioneered open-source custom lock screen widget injection into ColorOS 17's `com.oplus.keyguard.style.widgets` / Pantanal pipeline and documented the hook architecture.
 - **[suqi8/coui](https://github.com/suqi8/coui)** — ColorOS Compose Multiplatform UI components and Liquid Glass blur effects.
 - **[libxposed](https://github.com/libxposed)** — Modern Xposed API 102 (`api` and `service`).
-- **AI-Assisted Development** — Built collaboratively using AI coding agents alongside on-device ColorOS 17 reverse engineering and testing.
+- **AI-Assisted Development** — Built using AI coding agents alongside on-device ColorOS 17 reverse engineering and testing.
 
 ## License
 

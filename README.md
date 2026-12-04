@@ -25,9 +25,10 @@ WhatWidget includes 8 custom lock screen widgets (**Temperature**, **Sun Path**,
 ## Setup
 
 1. Download and install the APK from [Releases](https://github.com/What-dev/WhatWidget/releases).
-2. Open **LSPosed**, enable **WhatWidget**, and check **System UI** (`com.android.systemui`) and **Wallpapers & Style** (`com.oplus.wallpapers`) in its scope.
-3. Reboot (or use **Restart System UI** in the General tab).
-4. Long-press the lock screen → **Home screen & Style** → tap the widget area → open **WhatWidget** and add any widget.
+2. (Optional) Give WhatWidget root access via your Root Manager for SystemUI restart button functionality
+3. Open **LSPosed**, enable **WhatWidget**, and check **System UI** (`com.android.systemui`) and **Wallpapers & Style** (`com.oplus.wallpapers`) in its scope.
+4. Reboot (or use **Restart System UI** in the General tab).
+5. Long-press the lock screen → **Home screen & Style** → tap the widget area → open **WhatWidget** and add any widget.
 
 ## Build from Source
 
@@ -45,7 +46,7 @@ Release build (R8 minified):
 
 ## Credits & Acknowledgments
 
-- **[immorgue/immo.yamada](https://github.com/immorgue/immo.yamada)** — Pioneered open-source custom lock screen widget injection into ColorOS 17's `com.oplus.keyguard.style.widgets` / Pantanal pipeline and documented the hook architecture.
+- **[immorgue/immo.yamada](https://github.com/immorgue/immo.yamada)** — Used hooks from Yamada to add native widgets, couldn't have done anything without the hooks.
 - **[suqi8/coui](https://github.com/suqi8/coui)** — ColorOS Compose Multiplatform UI components and Liquid Glass blur effects.
 - **[libxposed](https://github.com/libxposed)** — Modern Xposed API 102 (`api` and `service`).
 - **AI-Assisted Development** — Built using AI coding agents alongside on-device ColorOS 17 reverse engineering and testing.

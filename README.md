@@ -2,8 +2,6 @@
 
 Custom lock screen widgets and lock screen enhancements for **ColorOS 17** (Android 17 / API 37), powered by LSPosed (`libxposed` API 102). Widgets render with ColorOS's native frosted glass blur, dynamic wallpaper tinting, and contour glow—configured through a native **[suqi8/coui](https://github.com/suqi8/coui)** Liquid Glass UI.
 
-![WhatWidget Showcase](assets/showcase.png)
-
 ## Widgets
 
 WhatWidget includes 8 custom lock screen widgets (**Temperature**, **Sun Path**, **Sun Map**, **Wind Ring**, **Wind Comet**, **Wind Dial**, **Flashlight**, and **Custom Text**).

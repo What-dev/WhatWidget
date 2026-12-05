@@ -19,6 +19,7 @@ import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.view.animation.AccelerateDecelerateInterpolator
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.asin
@@ -62,10 +63,12 @@ class WhatWidgetCardView(
     private val density = resources.displayMetrics.density
     private val textView: TextView?
     private val flashlightView: FlashlightGlyphView?
+    private val walletView: WalletGlyphView?
     private val temperatureView: TemperatureGaugeView?
     private val windView: WindSpeedView?
     private val sunPathView: SunPathView?
     private val sunMapView: SunMapView?
+    private val yearProgressView: YearProgressView?
     private var state = WhatWidgetSettings.read(preferences)
     private var materialLayer: View? = null
     private var backgroundAttempts = 0
@@ -102,22 +105,40 @@ class WhatWidgetCardView(
         when (kind) {
             WidgetKind.FLASHLIGHT -> {
                 textView = null
+                walletView = null
                 temperatureView = null
                 windView = null
                 sunPathView = null
                 sunMapView = null
+                yearProgressView = null
                 flashlightView = FlashlightGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
                 contentDescription = kind.label
             }
-            WidgetKind.TEXT -> {
+            WidgetKind.WALLET -> {
+                textView = null
                 flashlightView = null
                 temperatureView = null
                 windView = null
                 sunPathView = null
                 sunMapView = null
+                yearProgressView = null
+                walletView = WalletGlyphView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = "Google Wallet"
+            }
+            WidgetKind.TEXT -> {
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = null
                 textView = TextView(context).apply {
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -134,9 +155,11 @@ class WhatWidgetCardView(
             WidgetKind.TEMPERATURE -> {
                 textView = null
                 flashlightView = null
+                walletView = null
                 windView = null
                 sunPathView = null
                 sunMapView = null
+                yearProgressView = null
                 temperatureView = TemperatureGaugeView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -149,9 +172,11 @@ class WhatWidgetCardView(
             -> {
                 textView = null
                 flashlightView = null
+                walletView = null
                 temperatureView = null
                 sunPathView = null
                 sunMapView = null
+                yearProgressView = null
                 windView = WindSpeedView(context, isAod, kind).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -161,9 +186,11 @@ class WhatWidgetCardView(
             WidgetKind.SUN_PATH -> {
                 textView = null
                 flashlightView = null
+                walletView = null
                 temperatureView = null
                 windView = null
                 sunMapView = null
+                yearProgressView = null
                 sunPathView = SunPathView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -173,10 +200,26 @@ class WhatWidgetCardView(
             WidgetKind.SUN_MAP -> {
                 textView = null
                 flashlightView = null
+                walletView = null
                 temperatureView = null
                 windView = null
                 sunPathView = null
+                yearProgressView = null
                 sunMapView = SunMapView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+            WidgetKind.YEAR_PROGRESS -> {
+                textView = null
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = YearProgressView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
@@ -209,6 +252,11 @@ class WhatWidgetCardView(
     }
 
     fun isTorchOn(): Boolean = flashlightView?.isTorchOn() == true
+
+    /** Sets an optional preview timestamp override for the 2×1 Year Progress widget. */
+    fun setPreviewTimeMs(epochMs: Long?) {
+        yearProgressView?.setPreviewTimeMs(epochMs)
+    }
 
     /** Updates the live weather data rendered by the 1×1 Temperature and Wind complications. */
     fun setWeather(snapshot: WeatherSnapshot?) {
@@ -293,6 +341,10 @@ class WhatWidgetCardView(
         )
         flashlightView?.setCustomForeground(customColor)
         flashlightView?.setShape(appearance.shape)
+        walletView?.setStyle(
+            customForeground = customColor,
+            iconStyle = state.walletIconStyle,
+        )
         temperatureView?.setStyle(
             customForeground = customColor,
             unit = state.temperatureUnit,
@@ -311,6 +363,7 @@ class WhatWidgetCardView(
             customForeground = customColor,
             showSky = state.sunPathShowSky,
             circularSky = state.sunPathCircularSky,
+            nightGraph = state.sunPathNightGraph,
             showTime = state.sunPathShowTime,
             waveColor = if (state.sunPathCustomWaveColor) state.sunPathWaveColor else null,
             dotColor = if (state.sunPathCustomDotColor) state.sunPathDotColor else null,
@@ -321,6 +374,18 @@ class WhatWidgetCardView(
             themeMode = state.sunMapThemeMode,
             showLocationDot = state.sunMapShowLocationDot,
             showSunMarker = state.sunMapShowSunMarker,
+        )
+        yearProgressView?.setStyle(
+            shape = appearance.shape,
+            customForeground = customColor,
+            style = state.yearProgressStyle,
+            span = state.yearProgressSpan,
+            titleMode = state.yearTitleMode,
+            metricMode = state.yearMetricMode,
+            subtitleMode = state.yearSubtitleMode,
+            fillColor = if (state.yearCustomFillColor) state.yearFillColor else null,
+            trackColor = if (state.yearCustomTrackColor) state.yearTrackColor else null,
+            textColor = if (state.yearCustomTextColor) state.yearTextColor else null,
         )
     }
 
@@ -609,6 +674,175 @@ private class FlashlightGlyphView(
                 canvas.drawCircle(startX + (i - 1) * spacing, dotY, dotRadius, dotPaint)
             }
         }
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 Google Wallet card-holder icon with negative-space layered cards
+ * and a curved thumb-scoop pocket. Supports frosted Monochrome (matching lock screen glass) and
+ * Color Cards modes.
+ */
+@SuppressLint("ViewConstructor")
+private class WalletGlyphView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var customForeground: Int? = null
+    private var iconStyle: WalletIconStyle = WalletIconStyle.MONOCHROME
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pocketPath = Path()
+    private val pocketGapMask = Path()
+    private val midCardPath = Path()
+    private val midCardGapMask = Path()
+    private val backCardPath = Path()
+    private val tmpRect = RectF()
+
+    fun setStyle(customForeground: Int?, iconStyle: WalletIconStyle) {
+        if (this.customForeground == customForeground && this.iconStyle == iconStyle) return
+        this.customForeground = customForeground
+        this.iconStyle = iconStyle
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val baseFg = customForeground ?: Color.WHITE
+
+        val iconW = side * 0.49f
+        val iconH = side * 0.42f
+        val left = cx - iconW * 0.5f
+        val right = cx + iconW * 0.5f
+        val top = cy - iconH * 0.49f
+        val bottom = top + iconH
+
+        val gap = side * 0.020f
+        val pocketTop = top + iconH * 0.30f
+        val pocketCorner = iconW * 0.21f
+        val scoopHalfW = iconW * 0.24f
+        val scoopDepth = iconH * 0.115f
+
+        buildPocketShape(pocketPath, left, pocketTop, right, bottom, pocketCorner, cx, scoopHalfW, scoopDepth)
+        buildPocketShape(
+            pocketGapMask,
+            left - gap,
+            pocketTop - gap,
+            right + gap,
+            bottom + gap,
+            pocketCorner,
+            cx,
+            scoopHalfW,
+            scoopDepth,
+        )
+
+        // Middle peeking card (subtracting the curved pocket + negative-space gap).
+        val midInset = iconW * 0.055f
+        val midTop = top + iconH * 0.145f
+        val cardCorner = iconW * 0.15f
+        midCardPath.reset()
+        tmpRect.set(left + midInset, midTop, right - midInset, bottom - pocketCorner * 0.5f)
+        midCardPath.addRoundRect(tmpRect, cardCorner, cardCorner, Path.Direction.CW)
+        midCardPath.op(pocketGapMask, Path.Op.DIFFERENCE)
+
+        midCardGapMask.reset()
+        tmpRect.set(left + midInset - gap, midTop - gap, right - midInset + gap, bottom)
+        midCardGapMask.addRoundRect(tmpRect, cardCorner, cardCorner, Path.Direction.CW)
+
+        // Back peeking card (subtracting both the middle card gap and pocket gap).
+        val backInset = iconW * 0.115f
+        val backCorner = iconW * 0.14f
+        backCardPath.reset()
+        tmpRect.set(left + backInset, top, right - backInset, bottom - pocketCorner)
+        backCardPath.addRoundRect(tmpRect, backCorner, backCorner, Path.Direction.CW)
+        backCardPath.op(midCardGapMask, Path.Op.DIFFERENCE)
+        backCardPath.op(pocketGapMask, Path.Op.DIFFERENCE)
+
+        val multicolor = iconStyle == WalletIconStyle.MULTICOLOR && !isAod
+
+        // 1. Back card
+        paint.shader = null
+        paint.color = when {
+            isAod -> WhatWidgetCardView.dimColor(baseFg, 0.36f)
+            multicolor -> WALLET_BLUE
+            else -> WhatWidgetCardView.dimColor(baseFg, 0.46f)
+        }
+        canvas.drawPath(backCardPath, paint)
+
+        // 2. Middle card
+        if (multicolor) {
+            paint.shader = LinearGradient(
+                left + midInset, midTop, right - midInset, midTop,
+                intArrayOf(WALLET_RED, WALLET_YELLOW, WALLET_GREEN),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            paint.color = Color.WHITE
+        } else {
+            paint.shader = null
+            paint.color = WhatWidgetCardView.dimColor(baseFg, if (isAod) 0.54f else 0.70f)
+        }
+        canvas.drawPath(midCardPath, paint)
+        paint.shader = null
+
+        // 3. Front curved wallet pocket
+        paint.color = WhatWidgetCardView.dimColor(baseFg, if (isAod) 0.72f else 0.90f)
+        canvas.drawPath(pocketPath, paint)
+    }
+
+    private fun buildPocketShape(
+        out: Path,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        corner: Float,
+        cx: Float,
+        scoopHalfW: Float,
+        scoopDepth: Float,
+    ) {
+        out.reset()
+        val r = corner.coerceAtMost(min((right - left) * 0.5f, (bottom - top) * 0.5f))
+        val scoopStart = (cx - scoopHalfW).coerceAtLeast(left + r)
+        val scoopEnd = (cx + scoopHalfW).coerceAtMost(right - r)
+
+        out.moveTo(left + r, top)
+        out.lineTo(scoopStart, top)
+        out.cubicTo(
+            scoopStart + scoopHalfW * 0.42f, top,
+            cx - scoopHalfW * 0.45f, top + scoopDepth,
+            cx, top + scoopDepth,
+        )
+        out.cubicTo(
+            cx + scoopHalfW * 0.45f, top + scoopDepth,
+            scoopEnd - scoopHalfW * 0.42f, top,
+            scoopEnd, top,
+        )
+        out.lineTo(right - r, top)
+        tmpRect.set(right - 2f * r, top, right, top + 2f * r)
+        out.arcTo(tmpRect, -90f, 90f, false)
+        out.lineTo(right, bottom - r)
+        tmpRect.set(right - 2f * r, bottom - 2f * r, right, bottom)
+        out.arcTo(tmpRect, 0f, 90f, false)
+        out.lineTo(left + r, bottom)
+        tmpRect.set(left, bottom - 2f * r, left + 2f * r, bottom)
+        out.arcTo(tmpRect, 90f, 90f, false)
+        out.lineTo(left, top + r)
+        tmpRect.set(left, top, left + 2f * r, top + 2f * r)
+        out.arcTo(tmpRect, 180f, 90f, false)
+        out.close()
+    }
+
+    private companion object {
+        const val WALLET_BLUE = 0xFF4285F4.toInt()
+        const val WALLET_RED = 0xFFEA4335.toInt()
+        const val WALLET_YELLOW = 0xFFFBBC04.toInt()
+        const val WALLET_GREEN = 0xFF34A853.toInt()
     }
 }
 
@@ -1267,6 +1501,7 @@ private class SunPathView(
     private var customForeground: Int? = null
     private var showSky: Boolean = true
     private var circularSky: Boolean = false
+    private var nightGraph: Boolean = true
     private var showTime: Boolean = true
     private var waveColor: Int? = null
     private var dotColor: Int? = null
@@ -1313,6 +1548,7 @@ private class SunPathView(
         customForeground: Int?,
         showSky: Boolean,
         circularSky: Boolean,
+        nightGraph: Boolean,
         showTime: Boolean,
         waveColor: Int?,
         dotColor: Int?,
@@ -1322,6 +1558,7 @@ private class SunPathView(
             this.customForeground == customForeground &&
             this.showSky == showSky &&
             this.circularSky == circularSky &&
+            this.nightGraph == nightGraph &&
             this.showTime == showTime &&
             this.waveColor == waveColor &&
             this.dotColor == dotColor &&
@@ -1331,6 +1568,7 @@ private class SunPathView(
         this.customForeground = customForeground
         this.showSky = showSky
         this.circularSky = circularSky
+        this.nightGraph = nightGraph
         this.showTime = showTime
         this.waveColor = waveColor
         this.dotColor = dotColor
@@ -1367,10 +1605,10 @@ private class SunPathView(
         val innerRadius = if (shape == CardShape.PILL || circularSky) {
             innerSide * 0.5f
         } else {
-            (side * WhatWidgetSpec.CORNER_PERCENT / 100f - inset * 0.65f).coerceAtLeast(innerSide * 0.14f)
+            (WhatWidgetCardView.cornerRadius(this, shape) - inset).coerceAtLeast(0f)
         }
 
-        val solar = computeSolarState(snapshot)
+        val solar = computeSolarState(snapshot, nightGraph)
         val baseFg = customForeground ?: Color.WHITE
         val resolvedWave = applyAod(waveColor ?: baseFg)
         val resolvedDot = applyAod(dotColor ?: baseFg)
@@ -1404,8 +1642,13 @@ private class SunPathView(
 
             if (!solar.isDay) {
                 for (i in STARS.indices step 3) {
-                    val sx = innerRect.left + STARS[i] * innerW
-                    val sy = innerRect.top + STARS[i + 1] * innerH
+                    val xf = STARS[i]
+                    val yf = STARS[i + 1]
+                    if (solar.useNightGraph && showTime && xf in 0.28f..0.72f && yf in 0.11f..0.34f) {
+                        continue
+                    }
+                    val sx = innerRect.left + xf * innerW
+                    val sy = innerRect.top + yf * innerH
                     val sr = innerSide * STARS[i + 2]
                     starPaint.color = 0xD8E4EEFF.toInt()
                     canvas.drawCircle(sx, sy, sr, starPaint)
@@ -1414,8 +1657,21 @@ private class SunPathView(
         }
 
         // 2. Exaggerated continuous cosine solar wave + horizontal horizon line.
-        val horizonY = innerRect.top + innerH * if (showTime) 0.49f else 0.55f
-        val waveAmp = innerH * if (showTime) 0.325f else 0.375f
+        // At night (when nightGraph is enabled), the wave shifts 12h (sign = -1f) so Sunset (0.25) ->
+        // Solar Midnight valley (0.50) -> Sunrise (0.75) stays centered in full view.
+        val horizonY = innerRect.top + innerH * when {
+            solar.useNightGraph && showTime -> 0.45f
+            solar.useNightGraph -> 0.46f
+            showTime -> 0.49f
+            else -> 0.55f
+        }
+        val waveAmp = innerH * when {
+            solar.useNightGraph && showTime -> 0.315f
+            solar.useNightGraph -> 0.365f
+            showTime -> 0.325f
+            else -> 0.375f
+        }
+        val waveSign = if (solar.useNightGraph) -1f else 1f
 
         horizonPaint.strokeWidth = innerSide * 0.017f
         horizonPaint.color = WhatWidgetCardView.dimColor(
@@ -1433,29 +1689,37 @@ private class SunPathView(
         for (i in 0..steps) {
             val t = tStart + (tEnd - tStart) * (i.toFloat() / steps)
             val x = innerRect.left + t * innerW
-            val y = horizonY + waveAmp * cos(2.0 * PI * t).toFloat()
+            val y = horizonY + waveSign * waveAmp * cos(2.0 * PI * t).toFloat()
             if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
         }
 
         wavePaint.strokeWidth = innerSide * 0.056f
 
-        // Above horizon: bright full-intensity wave.
+        // Above horizon: bright during the day, softer dusk/dawn wings on the night graph.
         canvas.save()
         canvas.clipRect(innerRect.left, innerRect.top, innerRect.right, horizonY)
-        wavePaint.color = resolvedWave
+        wavePaint.color = if (solar.useNightGraph) {
+            WhatWidgetCardView.dimColor(resolvedWave, if (isAod) 0.34f else 0.50f)
+        } else {
+            resolvedWave
+        }
         canvas.drawPath(wavePath, wavePaint)
         canvas.restore()
 
-        // Below horizon: softer translucent wave.
+        // Below horizon: softer during the day, bright featured trough on the night graph.
         canvas.save()
         canvas.clipRect(innerRect.left, horizonY, innerRect.right, innerRect.bottom)
-        wavePaint.color = WhatWidgetCardView.dimColor(resolvedWave, if (isAod) 0.36f else 0.54f)
+        wavePaint.color = if (solar.useNightGraph) {
+            WhatWidgetCardView.dimColor(resolvedWave, if (isAod) 0.78f else 0.94f)
+        } else {
+            WhatWidgetCardView.dimColor(resolvedWave, if (isAod) 0.36f else 0.54f)
+        }
         canvas.drawPath(wavePath, wavePaint)
         canvas.restore()
 
         // 3. Glowing sun dot at the current solar progress along the wave.
         val dotX = innerRect.left + solar.progress * innerW
-        val dotY = horizonY + waveAmp * cos(2.0 * PI * solar.progress).toFloat()
+        val dotY = horizonY + waveSign * waveAmp * cos(2.0 * PI * solar.progress).toFloat()
         val dotR = innerSide * 0.070f
 
         if (!isAod) {
@@ -1477,11 +1741,13 @@ private class SunPathView(
         dotPaint.color = resolvedDot
         canvas.drawCircle(dotX, dotY, dotR, dotPaint)
 
-        // 4. Optional next sunrise/sunset time (e.g. "6:03", no AM/PM) tucked below the horizon.
+        // 4. Optional next sunrise/sunset time (e.g. "6:03", no AM/PM): tucked below the horizon
+        // during the day, or centered in the open starry dome above the horizon on the night graph.
         if (showTime) {
             timePaint.textSize = innerSide * 0.175f
             val fm = timePaint.fontMetrics
-            val baselineY = innerRect.top + innerH * 0.80f - (fm.ascent + fm.descent) * 0.5f
+            val timeFrac = if (solar.useNightGraph) 0.23f else 0.80f
+            val baselineY = innerRect.top + innerH * timeFrac - (fm.ascent + fm.descent) * 0.5f
             if (!isAod) {
                 timePaint.color = 0x55000000
                 canvas.drawText(solar.nextEventTime, innerRect.centerX(), baselineY + innerSide * 0.012f, timePaint)
@@ -1499,10 +1765,11 @@ private class SunPathView(
     private data class SolarState(
         val progress: Float,
         val isDay: Boolean,
+        val useNightGraph: Boolean,
         val nextEventTime: String,
     )
 
-    private fun computeSolarState(weather: WeatherSnapshot?): SolarState {
+    private fun computeSolarState(weather: WeatherSnapshot?, enableNightGraph: Boolean): SolarState {
         val nowMs = weather?.previewNowMs ?: System.currentTimeMillis()
         val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
         val startOfDayMs = (cal.clone() as Calendar).apply {
@@ -1530,29 +1797,46 @@ private class SunPathView(
             sunsetMs = defaultSunsetMs
         }
 
-        // Piecewise mapping so the wave crosses the horizon at the exact real sunrise (0.25)
-        // and sunset (0.75), peaks at solar noon (0.50), and troughs at midnight (0.0 / 1.0).
-        val progress = when {
-            nowMs < sunriseMs -> {
-                val span = (sunriseMs - startOfDayMs).coerceAtLeast(MIN_MS).toFloat()
-                0.25f * ((nowMs - startOfDayMs).toFloat() / span).coerceIn(0f, 1f)
+        val isDay = nowMs in sunriseMs until sunsetMs
+        val useNightGraph = !isDay && enableNightGraph
+
+        val progress = if (useNightGraph) {
+            // Map the full continuous night [sunset -> midnight -> next sunrise] onto [0.25 .. 0.75]
+            // so the dot glides smoothly across midnight with zero jump and never clips off-screen.
+            val nightFraction = if (nowMs >= sunsetMs) {
+                val nextSunriseMs = sunriseMs + DAY_MS
+                val span = (nextSunriseMs - sunsetMs).coerceAtLeast(MIN_MS).toFloat()
+                ((nowMs - sunsetMs).toFloat() / span).coerceIn(0f, 1f)
+            } else {
+                val prevSunsetMs = sunsetMs - DAY_MS
+                val span = (sunriseMs - prevSunsetMs).coerceAtLeast(MIN_MS).toFloat()
+                ((nowMs - prevSunsetMs).toFloat() / span).coerceIn(0f, 1f)
             }
-            nowMs <= sunsetMs -> {
-                val span = (sunsetMs - sunriseMs).coerceAtLeast(MIN_MS).toFloat()
-                0.25f + 0.50f * ((nowMs - sunriseMs).toFloat() / span).coerceIn(0f, 1f)
-            }
-            else -> {
-                val endOfDayMs = startOfDayMs + DAY_MS
-                val span = (endOfDayMs - sunsetMs).coerceAtLeast(MIN_MS).toFloat()
-                0.75f + 0.25f * ((nowMs - sunsetMs).toFloat() / span).coerceIn(0f, 1f)
+            0.25f + 0.50f * nightFraction
+        } else {
+            // Daytime (or static noon-centered mode): sunrise at 0.25, noon at 0.50, sunset at 0.75.
+            when {
+                nowMs < sunriseMs -> {
+                    val span = (sunriseMs - startOfDayMs).coerceAtLeast(MIN_MS).toFloat()
+                    0.25f * ((nowMs - startOfDayMs).toFloat() / span).coerceIn(0f, 1f)
+                }
+                nowMs <= sunsetMs -> {
+                    val span = (sunsetMs - sunriseMs).coerceAtLeast(MIN_MS).toFloat()
+                    0.25f + 0.50f * ((nowMs - sunriseMs).toFloat() / span).coerceIn(0f, 1f)
+                }
+                else -> {
+                    val endOfDayMs = startOfDayMs + DAY_MS
+                    val span = (endOfDayMs - sunsetMs).coerceAtLeast(MIN_MS).toFloat()
+                    0.75f + 0.25f * ((nowMs - sunsetMs).toFloat() / span).coerceIn(0f, 1f)
+                }
             }
         }
 
-        val isDay = nowMs in sunriseMs until sunsetMs
         val nextEventMs = if (isDay) sunsetMs else sunriseMs
         return SolarState(
             progress = progress.coerceIn(0.02f, 0.98f),
             isDay = isDay,
+            useNightGraph = useNightGraph,
             nextEventTime = formatHourMinute12h(nextEventMs),
         )
     }
@@ -2065,5 +2349,410 @@ private class SunMapView(
                 180f, -73f, 180f, -90f, -180f, -90f,
             ),
         )
+    }
+}
+
+/**
+ * Programmatically drawn 2×1 Year / Month / Week / Day progress complication supporting three
+ * interchangeable visual styles:
+ *  - [YearProgressStyle.DOT_MATRIX]: 13×4 (52-week) or span-adapted circular dot grid.
+ *  - [YearProgressStyle.VERTICAL_TICKS]: Dense horizontal row of rounded vertical tick bars.
+ *  - [YearProgressStyle.PROGRESS_BAR]: Smooth rounded capsule progress bar.
+ */
+@SuppressLint("ViewConstructor")
+private class YearProgressView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var shape: CardShape = CardShape.DEFAULT
+    private var customForeground: Int? = null
+    private var style: YearProgressStyle = YearProgressStyle.DOT_MATRIX
+    private var span: ProgressSpan = ProgressSpan.YEAR
+    private var titleMode: YearTitleMode = YearTitleMode.AUTO
+    private var metricMode: ProgressMetricMode = ProgressMetricMode.PERCENT
+    private var subtitleMode: ProgressSubtitleMode = ProgressSubtitleMode.AUTO
+    private var fillColor: Int? = null
+    private var trackColor: Int? = null
+    private var textColor: Int? = null
+    private var previewTimeMs: Long? = null
+
+    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val metricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val barRect = RectF()
+
+    private val minuteTick = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            invalidate()
+            postDelayed(this, TICK_MS)
+        }
+    }
+
+    fun setPreviewTimeMs(epochMs: Long?) {
+        if (previewTimeMs == epochMs) return
+        previewTimeMs = epochMs
+        invalidate()
+    }
+
+    fun setStyle(
+        shape: CardShape,
+        customForeground: Int?,
+        style: YearProgressStyle,
+        span: ProgressSpan,
+        titleMode: YearTitleMode,
+        metricMode: ProgressMetricMode,
+        subtitleMode: ProgressSubtitleMode,
+        fillColor: Int?,
+        trackColor: Int?,
+        textColor: Int?,
+    ) {
+        if (this.shape == shape &&
+            this.customForeground == customForeground &&
+            this.style == style &&
+            this.span == span &&
+            this.titleMode == titleMode &&
+            this.metricMode == metricMode &&
+            this.subtitleMode == subtitleMode &&
+            this.fillColor == fillColor &&
+            this.trackColor == trackColor &&
+            this.textColor == textColor
+        ) return
+        this.shape = shape
+        this.customForeground = customForeground
+        this.style = style
+        this.span = span
+        this.titleMode = titleMode
+        this.metricMode = metricMode
+        this.subtitleMode = subtitleMode
+        this.fillColor = fillColor
+        this.trackColor = trackColor
+        this.textColor = textColor
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isAod && previewTimeMs == null) {
+            removeCallbacks(minuteTick)
+            postDelayed(minuteTick, TICK_MS)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(minuteTick)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val data = computeProgressData(previewTimeMs ?: System.currentTimeMillis())
+        val baseFg = customForeground ?: Color.WHITE
+        val resolvedText = applyAod(textColor ?: baseFg)
+        val resolvedFill = applyAod(fillColor ?: baseFg)
+        val resolvedTrack = applyAod(
+            trackColor ?: WhatWidgetCardView.dimColor(fillColor ?: baseFg, if (isAod) 0.16f else 0.24f),
+        )
+
+        val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
+        val left = padX
+        val right = w - padX
+        if (right <= left) return
+
+        val showSubtitle = when (subtitleMode) {
+            ProgressSubtitleMode.AUTO -> style == YearProgressStyle.PROGRESS_BAR
+            ProgressSubtitleMode.OFF -> false
+            ProgressSubtitleMode.ELAPSED,
+            ProgressSubtitleMode.REMAINING,
+            -> true
+        }
+
+        // Header row: title (left) + readout (right).
+        titlePaint.textSize = h * 0.175f
+        titlePaint.color = resolvedText
+        val titleFm = titlePaint.fontMetrics
+        val headerTop = h * if (showSubtitle) 0.13f else 0.15f
+        val titleBaseline = headerTop - titleFm.ascent
+        canvas.drawText(data.title, left, titleBaseline, titlePaint)
+
+        metricPaint.textSize = h * 0.170f
+        metricPaint.color = if (style == YearProgressStyle.VERTICAL_TICKS) {
+            WhatWidgetCardView.dimColor(resolvedText, 0.78f)
+        } else {
+            WhatWidgetCardView.dimColor(resolvedText, 0.90f)
+        }
+        canvas.drawText(data.metricText, right, titleBaseline, metricPaint)
+
+        // Optional interchangeable subtitle counter (works on all 3 styles).
+        if (showSubtitle && data.subtitleText.isNotEmpty()) {
+            subtitlePaint.textSize = h * 0.120f
+            subtitlePaint.color = WhatWidgetCardView.dimColor(resolvedText, 0.68f)
+            val subFm = subtitlePaint.fontMetrics
+            val subBaseline = titleBaseline + titleFm.descent + h * 0.03f - subFm.ascent
+            canvas.drawText(data.subtitleText, left, subBaseline, subtitlePaint)
+        }
+
+        when (style) {
+            YearProgressStyle.DOT_MATRIX -> drawDotMatrix(
+                canvas = canvas,
+                left = left,
+                right = right,
+                top = h * if (showSubtitle) 0.54f else 0.46f,
+                bottom = h * 0.85f,
+                fraction = data.fraction,
+                fill = resolvedFill,
+                track = resolvedTrack,
+            )
+            YearProgressStyle.VERTICAL_TICKS -> drawVerticalTicks(
+                canvas = canvas,
+                left = left,
+                right = right,
+                top = h * if (showSubtitle) 0.56f else 0.49f,
+                bottom = h * 0.85f,
+                fraction = data.fraction,
+                fill = resolvedFill,
+                track = resolvedTrack,
+            )
+            YearProgressStyle.PROGRESS_BAR -> drawProgressBar(
+                canvas = canvas,
+                left = left,
+                right = right,
+                centerY = h * if (showSubtitle) 0.75f else 0.67f,
+                barHeight = h * 0.165f,
+                fraction = data.fraction,
+                fill = resolvedFill,
+                track = resolvedTrack,
+            )
+        }
+    }
+
+    private fun drawDotMatrix(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        top: Float,
+        bottom: Float,
+        fraction: Float,
+        fill: Int,
+        track: Int,
+    ) {
+        val (cols, rows) = when (span) {
+            ProgressSpan.YEAR -> 13 to 4   // 52 weeks
+            ProgressSpan.MONTH -> 10 to 3  // 30 days
+            ProgressSpan.WEEK -> 7 to 1    // 7 days
+            ProgressSpan.DAY -> 12 to 2    // 24 hours
+        }
+        val total = cols * rows
+        val lit = (fraction * total).roundToInt().coerceIn(0, total)
+        val availW = right - left
+        val availH = (bottom - top).coerceAtLeast(1f)
+        val stepX = if (cols > 1) availW / (cols - 1) else 0f
+        val stepY = if (rows > 1) availH / (rows - 1) else 0f
+        val dotR = when (rows) {
+            1 -> min(stepX * 0.28f, availH * 0.34f)
+            2 -> min(stepX * 0.30f, stepY * 0.32f)
+            else -> min(stepX * 0.31f, stepY * 0.34f)
+        }.coerceAtLeast(1.5f)
+
+        val startX = left + dotR
+        val endX = right - dotR
+        val effStepX = if (cols > 1) (endX - startX) / (cols - 1) else 0f
+        val startY = if (rows == 1) (top + bottom) * 0.5f else top + dotR
+        val endY = if (rows == 1) startY else bottom - dotR
+        val effStepY = if (rows > 1) (endY - startY) / (rows - 1) else 0f
+
+        var idx = 0
+        for (r in 0 until rows) {
+            val cy = startY + r * effStepY
+            for (c in 0 until cols) {
+                val cx = if (cols == 1) (left + right) * 0.5f else startX + c * effStepX
+                shapePaint.color = if (idx < lit) fill else track
+                canvas.drawCircle(cx, cy, dotR, shapePaint)
+                idx++
+            }
+        }
+    }
+
+    private fun drawVerticalTicks(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        top: Float,
+        bottom: Float,
+        fraction: Float,
+        fill: Int,
+        track: Int,
+    ) {
+        val count = when (span) {
+            ProgressSpan.YEAR -> 52
+            ProgressSpan.MONTH -> 31
+            ProgressSpan.WEEK -> 28
+            ProgressSpan.DAY -> 48
+        }
+        val lit = (fraction * count).roundToInt().coerceIn(0, count)
+        val availW = right - left
+        val barW = (availW / count * 0.44f).coerceAtLeast(1.5f)
+        val radius = barW * 0.5f
+        val startX = left + radius
+        val endX = right - radius
+        val step = if (count > 1) (endX - startX) / (count - 1) else 0f
+
+        for (i in 0 until count) {
+            val cx = startX + i * step
+            shapePaint.color = if (i < lit) fill else track
+            barRect.set(cx - radius, top, cx + radius, bottom)
+            canvas.drawRoundRect(barRect, radius, radius, shapePaint)
+        }
+    }
+
+    private fun drawProgressBar(
+        canvas: Canvas,
+        left: Float,
+        right: Float,
+        centerY: Float,
+        barHeight: Float,
+        fraction: Float,
+        fill: Int,
+        track: Int,
+    ) {
+        val top = centerY - barHeight * 0.5f
+        val bottom = centerY + barHeight * 0.5f
+        val radius = barHeight * 0.5f
+
+        shapePaint.color = track
+        barRect.set(left, top, right, bottom)
+        canvas.drawRoundRect(barRect, radius, radius, shapePaint)
+
+        val totalW = right - left
+        val fillW = (totalW * fraction).coerceIn(if (fraction > 0f) barHeight else 0f, totalW)
+        if (fillW > 0f) {
+            shapePaint.color = fill
+            barRect.set(left, top, left + fillW, bottom)
+            canvas.drawRoundRect(barRect, radius, radius, shapePaint)
+        }
+    }
+
+    private fun applyAod(color: Int): Int =
+        if (isAod) WhatWidgetCardView.dimColor(color, 0.72f) else color
+
+    private data class ProgressData(
+        val title: String,
+        val metricText: String,
+        val subtitleText: String,
+        val fraction: Float,
+    )
+
+    private fun computeProgressData(nowMs: Long): ProgressData {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val hourFrac = (cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)) / 1440f
+
+        val elapsedUnits: Int
+        val totalUnits: Int
+        val remainingUnits: Int
+        val unitShort: String
+        val unitPlural: String
+        val fraction: Float
+
+        when (span) {
+            ProgressSpan.YEAR -> {
+                val day = cal.get(Calendar.DAY_OF_YEAR)
+                val total = cal.getActualMaximum(Calendar.DAY_OF_YEAR).coerceAtLeast(365)
+                elapsedUnits = day
+                totalUnits = total
+                remainingUnits = (total - day).coerceAtLeast(0)
+                unitShort = "d"
+                unitPlural = "days"
+                fraction = ((day - 1 + hourFrac) / total.toFloat()).coerceIn(0f, 1f)
+            }
+            ProgressSpan.MONTH -> {
+                val day = cal.get(Calendar.DAY_OF_MONTH)
+                val total = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
+                elapsedUnits = day
+                totalUnits = total
+                remainingUnits = (total - day).coerceAtLeast(0)
+                unitShort = "d"
+                unitPlural = "days"
+                fraction = ((day - 1 + hourFrac) / total.toFloat()).coerceIn(0f, 1f)
+            }
+            ProgressSpan.WEEK -> {
+                val dow = cal.get(Calendar.DAY_OF_WEEK) // 1..7
+                val first = cal.firstDayOfWeek
+                val dayIdx = ((dow - first + 7) % 7) + 1
+                elapsedUnits = dayIdx
+                totalUnits = 7
+                remainingUnits = (7 - dayIdx).coerceAtLeast(0)
+                unitShort = "d"
+                unitPlural = "days"
+                fraction = ((dayIdx - 1 + hourFrac) / 7f).coerceIn(0f, 1f)
+            }
+            ProgressSpan.DAY -> {
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                elapsedUnits = hour
+                totalUnits = 24
+                remainingUnits = (24 - hour).coerceAtLeast(0)
+                unitShort = "h"
+                unitPlural = "hours"
+                fraction = hourFrac.coerceIn(0f, 1f)
+            }
+        }
+
+        val resolvedTitleMode = if (titleMode == YearTitleMode.AUTO) {
+            if (style == YearProgressStyle.VERTICAL_TICKS) YearTitleMode.THIS_PERIOD else YearTitleMode.SHORT
+        } else {
+            titleMode
+        }
+        val title = when (resolvedTitleMode) {
+            YearTitleMode.AUTO,
+            YearTitleMode.SHORT,
+            -> span.label
+            YearTitleMode.THIS_PERIOD -> when (span) {
+                ProgressSpan.YEAR -> "This year"
+                ProgressSpan.MONTH -> "This month"
+                ProgressSpan.WEEK -> "This week"
+                ProgressSpan.DAY -> "Today"
+            }
+            YearTitleMode.SPECIFIC -> when (span) {
+                ProgressSpan.YEAR -> cal.get(Calendar.YEAR).toString()
+                ProgressSpan.MONTH -> cal.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.getDefault()) ?: "Month"
+                ProgressSpan.WEEK -> "Week ${cal.get(Calendar.WEEK_OF_YEAR)}"
+                ProgressSpan.DAY -> cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale.getDefault()) ?: "Today"
+            }
+        }
+
+        val pct = fraction * 100f
+        val metricText = when (metricMode) {
+            ProgressMetricMode.PERCENT -> "${pct.roundToInt()}%"
+            ProgressMetricMode.DECIMAL -> String.format(Locale.US, "%.1f%%", pct)
+            ProgressMetricMode.REMAINING -> "${remainingUnits}${unitShort} left"
+        }
+
+        val subtitleText = when (subtitleMode) {
+            ProgressSubtitleMode.OFF -> ""
+            ProgressSubtitleMode.AUTO,
+            ProgressSubtitleMode.ELAPSED,
+            -> "$elapsedUnits/$totalUnits $unitPlural"
+            ProgressSubtitleMode.REMAINING -> "$remainingUnits $unitPlural left"
+        }
+
+        return ProgressData(title, metricText, subtitleText, fraction)
+    }
+
+    private companion object {
+        const val TICK_MS = 60_000L
     }
 }

@@ -153,6 +153,12 @@ private val PREVIEW_WEATHER_SAMPLES = listOf(
         latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(22, 30),
     ),
     WeatherSnapshot(
+        currentC = 8, lowC = 4, highC = 13, condition = WeatherCondition.CLEAR,
+        isNight = true, windSpeedKmh = 11, windDegrees = 90,
+        sunriseMs = previewTimeMs(6, 42), sunsetMs = previewTimeMs(18, 3),
+        latitude = 40.71, longitude = -74.01, previewNowMs = previewTimeMs(0, 20),
+    ),
+    WeatherSnapshot(
         currentC = 31, lowC = 22, highC = 34, condition = WeatherCondition.CLEAR,
         windSpeedKmh = 28, windDegrees = 315,
         sunriseMs = previewTimeMs(6, 15), sunsetMs = previewTimeMs(19, 45),
@@ -189,6 +195,16 @@ internal fun WidgetPreviewBanner(
     var previewTorchOn by remember { mutableStateOf(false) }
     var previewTorchLevel by remember { mutableIntStateOf(1) }
     var previewWeatherIdx by remember { mutableIntStateOf(0) }
+    var previewYearIdx by remember { mutableIntStateOf(0) }
+
+    val previewYearSamples = remember {
+        listOf(
+            null, // Live current date/time
+            java.util.Calendar.getInstance().apply { set(2026, 2, 25, 14, 30, 0) }.timeInMillis, // ~23%
+            java.util.Calendar.getInstance().apply { set(2026, 8, 2, 16, 0, 0) }.timeInMillis,   // ~67%
+            java.util.Calendar.getInstance().apply { set(2026, 11, 14, 18, 0, 0) }.timeInMillis, // ~95%
+        )
+    }
 
     val kinds = remember(onlyKind) {
         if (onlyKind != null) {
@@ -201,6 +217,8 @@ internal fun WidgetPreviewBanner(
                 WidgetKind.WIND_RING,
                 WidgetKind.WIND_COMET,
                 WidgetKind.WIND_BEZEL,
+                WidgetKind.WALLET,
+                WidgetKind.YEAR_PROGRESS,
                 WidgetKind.FLASHLIGHT,
                 WidgetKind.TEXT,
             )
@@ -235,7 +253,10 @@ internal fun WidgetPreviewBanner(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 for (kind in kinds) {
-                    val cardMod = if (kind == WidgetKind.TEXT || kind == WidgetKind.SUN_MAP) {
+                    val cardMod = if (kind == WidgetKind.TEXT ||
+                        kind == WidgetKind.SUN_MAP ||
+                        kind == WidgetKind.YEAR_PROGRESS
+                    ) {
                         Modifier.width(wideWidth).height(cardHeight)
                     } else {
                         Modifier.size(cardHeight)
@@ -267,6 +288,13 @@ internal fun WidgetPreviewBanner(
                                                 setWeather(PREVIEW_WEATHER_SAMPLES[previewWeatherIdx])
                                             }
                                         }
+                                        kind == WidgetKind.YEAR_PROGRESS -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewYearIdx = (previewYearIdx + 1) % previewYearSamples.size
+                                                setPreviewTimeMs(previewYearSamples[previewYearIdx])
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -277,6 +305,8 @@ internal fun WidgetPreviewBanner(
                                         view.setTorchState(previewTorchOn, previewTorchLevel, maxTorchStrength)
                                     kind.isWeather ->
                                         view.setWeather(PREVIEW_WEATHER_SAMPLES[previewWeatherIdx])
+                                    kind == WidgetKind.YEAR_PROGRESS ->
+                                        view.setPreviewTimeMs(previewYearSamples[previewYearIdx])
                                 }
                             },
                             modifier = cardMod,

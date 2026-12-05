@@ -12,7 +12,7 @@ object WhatWidgetSpec {
     const val PACKAGE = "com.whatdev.whatwidget"
     const val GROUP_LABEL = "WhatWidget"
     const val TAG = "WhatWidget"
-    const val VERSION = "1.0.0"
+    const val VERSION = "1.1.0"
     const val GITHUB_URL = "https://github.com/What-dev/WhatWidget"
     const val RELEASES_URL = "https://github.com/What-dev/WhatWidget/releases"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/What-dev/WhatWidget/releases/latest"
@@ -64,7 +64,13 @@ enum class WidgetKind(
     SUN_PATH(0x5748574C, "sun_path", WhatWidgetSpec.SIZE_1X1, "Sun Path", "1×1"),
 
     /** 2x1 Apple-styled world day/night terminator sun map ("WHW\x4D"). */
-    SUN_MAP(0x5748574D, "sun_map", WhatWidgetSpec.SIZE_2X1, "Sun Map", "2×1");
+    SUN_MAP(0x5748574D, "sun_map", WhatWidgetSpec.SIZE_2X1, "Sun Map", "2×1"),
+
+    /** 1x1 Google Wallet quick-launch shortcut ("WHW\x4E"). */
+    WALLET(0x5748574E, "wallet", WhatWidgetSpec.SIZE_1X1, "Wallet", "1×1"),
+
+    /** 2x1 Year / Month / Week / Day progress complication ("WHW\x4F"). */
+    YEAR_PROGRESS(0x5748574F, "year_progress", WhatWidgetSpec.SIZE_2X1, "Year Progress", "2×1");
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
@@ -203,6 +209,71 @@ enum class SunMapThemeMode(val key: String, val label: String) {
     }
 }
 
+enum class WalletIconStyle(val key: String, val label: String) {
+    /** Translucent layered monochrome cards matching lock screen glass & foreground tint. */
+    MONOCHROME("monochrome", "Monochrome"),
+
+    /** Google Wallet-inspired multicolor peeking cards inside the wallet pocket. */
+    MULTICOLOR("multicolor", "Color Cards");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: MONOCHROME
+    }
+}
+
+enum class YearProgressStyle(val key: String, val label: String) {
+    DOT_MATRIX("dots", "Dot Matrix"),
+    VERTICAL_TICKS("ticks", "Vertical Ticks"),
+    PROGRESS_BAR("bar", "Progress Bar");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DOT_MATRIX
+    }
+}
+
+enum class ProgressSpan(val key: String, val label: String) {
+    YEAR("year", "Year"),
+    MONTH("month", "Month"),
+    WEEK("week", "Week"),
+    DAY("day", "Day");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: YEAR
+    }
+}
+
+enum class YearTitleMode(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    SHORT("short", "Short (Year / Month)"),
+    THIS_PERIOD("this_period", "This year / month"),
+    SPECIFIC("specific", "Specific (2026 / Dec)");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+enum class ProgressMetricMode(val key: String, val label: String) {
+    PERCENT("percent", "Percentage (67%)"),
+    DECIMAL("decimal", "Decimal (67.4%)"),
+    REMAINING("remaining", "Remaining (26d left)");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: PERCENT
+    }
+}
+
+enum class ProgressSubtitleMode(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    ELAPSED("elapsed", "Elapsed (339/365 days)"),
+    REMAINING("remaining", "Remaining (26 days left)"),
+    OFF("off", "Hidden");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
 data class WeatherSnapshot(
     val currentC: Int,
     val lowC: Int,
@@ -276,6 +347,7 @@ data class WhatWidgetSettings(
     val windRingCustomColor: Int = DEFAULT_WIND_RING_ORANGE,
     val sunPathShowSky: Boolean = true,
     val sunPathCircularSky: Boolean = false,
+    val sunPathNightGraph: Boolean = true,
     val sunPathShowTime: Boolean = true,
     val sunPathCustomWaveColor: Boolean = false,
     val sunPathWaveColor: Int = Color.WHITE,
@@ -286,6 +358,18 @@ data class WhatWidgetSettings(
     val sunMapThemeMode: SunMapThemeMode = SunMapThemeMode.AUTO,
     val sunMapShowLocationDot: Boolean = true,
     val sunMapShowSunMarker: Boolean = true,
+    val walletIconStyle: WalletIconStyle = WalletIconStyle.MONOCHROME,
+    val yearProgressStyle: YearProgressStyle = YearProgressStyle.DOT_MATRIX,
+    val yearProgressSpan: ProgressSpan = ProgressSpan.YEAR,
+    val yearTitleMode: YearTitleMode = YearTitleMode.AUTO,
+    val yearMetricMode: ProgressMetricMode = ProgressMetricMode.PERCENT,
+    val yearSubtitleMode: ProgressSubtitleMode = ProgressSubtitleMode.AUTO,
+    val yearCustomFillColor: Boolean = false,
+    val yearFillColor: Int = Color.WHITE,
+    val yearCustomTrackColor: Boolean = false,
+    val yearTrackColor: Int = DEFAULT_YEAR_TRACK,
+    val yearCustomTextColor: Boolean = false,
+    val yearTextColor: Int = Color.WHITE,
     val lockScreenLongPressMenu: Boolean = true,
 ) {
     fun hasOverride(kind: WidgetKind): Boolean = kind in overrides
@@ -313,6 +397,7 @@ data class WhatWidgetSettings(
         editor.putInt(KEY_WIND_RING_CUSTOM_COLOR, windRingCustomColor)
         editor.putBoolean(KEY_SUN_SHOW_SKY, sunPathShowSky)
         editor.putBoolean(KEY_SUN_CIRCULAR_SKY, sunPathCircularSky)
+        editor.putBoolean(KEY_SUN_NIGHT_GRAPH, sunPathNightGraph)
         editor.putBoolean(KEY_SUN_SHOW_TIME, sunPathShowTime)
         editor.putBoolean(KEY_SUN_CUSTOM_WAVE, sunPathCustomWaveColor)
         editor.putInt(KEY_SUN_WAVE_COLOR, sunPathWaveColor)
@@ -323,6 +408,18 @@ data class WhatWidgetSettings(
         editor.putString(KEY_SUN_MAP_THEME, sunMapThemeMode.key)
         editor.putBoolean(KEY_SUN_MAP_SHOW_DOT, sunMapShowLocationDot)
         editor.putBoolean(KEY_SUN_MAP_SHOW_SUN, sunMapShowSunMarker)
+        editor.putString(KEY_WALLET_ICON_STYLE, walletIconStyle.key)
+        editor.putString(KEY_YEAR_STYLE, yearProgressStyle.key)
+        editor.putString(KEY_YEAR_SPAN, yearProgressSpan.key)
+        editor.putString(KEY_YEAR_TITLE, yearTitleMode.key)
+        editor.putString(KEY_YEAR_METRIC, yearMetricMode.key)
+        editor.putString(KEY_YEAR_SUBTITLE, yearSubtitleMode.key)
+        editor.putBoolean(KEY_YEAR_CUSTOM_FILL, yearCustomFillColor)
+        editor.putInt(KEY_YEAR_FILL_COLOR, yearFillColor)
+        editor.putBoolean(KEY_YEAR_CUSTOM_TRACK, yearCustomTrackColor)
+        editor.putInt(KEY_YEAR_TRACK_COLOR, yearTrackColor)
+        editor.putBoolean(KEY_YEAR_CUSTOM_TEXT, yearCustomTextColor)
+        editor.putInt(KEY_YEAR_TEXT_COLOR, yearTextColor)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
         editor.putString(KEY_OTHER_WIDGETS_MODE, otherWidgetsMode.key)
         editor.putBoolean(KEY_OTHER_WIDGETS_OVERRIDE, otherWidgetsMode == OtherWidgetsMode.CUSTOM)
@@ -353,6 +450,7 @@ data class WhatWidgetSettings(
         const val KEY_WIND_RING_CUSTOM_COLOR = "wind_ring_custom_color"
         const val KEY_SUN_SHOW_SKY = "sun_path_show_sky"
         const val KEY_SUN_CIRCULAR_SKY = "sun_path_circular_sky"
+        const val KEY_SUN_NIGHT_GRAPH = "sun_path_night_graph"
         const val KEY_SUN_SHOW_TIME = "sun_path_show_time"
         const val KEY_SUN_CUSTOM_WAVE = "sun_path_custom_wave_color"
         const val KEY_SUN_WAVE_COLOR = "sun_path_wave_color"
@@ -363,7 +461,20 @@ data class WhatWidgetSettings(
         const val KEY_SUN_MAP_THEME = "sun_map_theme_mode"
         const val KEY_SUN_MAP_SHOW_DOT = "sun_map_show_location_dot"
         const val KEY_SUN_MAP_SHOW_SUN = "sun_map_show_sun_marker"
+        const val KEY_WALLET_ICON_STYLE = "wallet_icon_style"
+        const val KEY_YEAR_STYLE = "year_progress_style"
+        const val KEY_YEAR_SPAN = "year_progress_span"
+        const val KEY_YEAR_TITLE = "year_progress_title"
+        const val KEY_YEAR_METRIC = "year_progress_metric"
+        const val KEY_YEAR_SUBTITLE = "year_progress_subtitle"
+        const val KEY_YEAR_CUSTOM_FILL = "year_progress_custom_fill"
+        const val KEY_YEAR_FILL_COLOR = "year_progress_fill_color"
+        const val KEY_YEAR_CUSTOM_TRACK = "year_progress_custom_track"
+        const val KEY_YEAR_TRACK_COLOR = "year_progress_track_color"
+        const val KEY_YEAR_CUSTOM_TEXT = "year_progress_custom_text"
+        const val KEY_YEAR_TEXT_COLOR = "year_progress_text_color"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
+        const val DEFAULT_YEAR_TRACK = 0x38FFFFFF
         const val OTHER_WIDGETS_PREFIX = "other_widgets_"
         const val KEY_OTHER_WIDGETS_MODE = "${OTHER_WIDGETS_PREFIX}mode"
         const val KEY_OTHER_WIDGETS_OVERRIDE = "${OTHER_WIDGETS_PREFIX}override"
@@ -414,6 +525,7 @@ data class WhatWidgetSettings(
                     windRingCustomColor = prefs.getInt(KEY_WIND_RING_CUSTOM_COLOR, DEFAULT_WIND_RING_ORANGE),
                     sunPathShowSky = prefs.getBoolean(KEY_SUN_SHOW_SKY, true),
                     sunPathCircularSky = prefs.getBoolean(KEY_SUN_CIRCULAR_SKY, false),
+                    sunPathNightGraph = prefs.getBoolean(KEY_SUN_NIGHT_GRAPH, true),
                     sunPathShowTime = prefs.getBoolean(KEY_SUN_SHOW_TIME, true),
                     sunPathCustomWaveColor = prefs.getBoolean(KEY_SUN_CUSTOM_WAVE, false),
                     sunPathWaveColor = prefs.getInt(KEY_SUN_WAVE_COLOR, Color.WHITE),
@@ -424,6 +536,18 @@ data class WhatWidgetSettings(
                     sunMapThemeMode = SunMapThemeMode.of(prefs.getString(KEY_SUN_MAP_THEME, null)),
                     sunMapShowLocationDot = prefs.getBoolean(KEY_SUN_MAP_SHOW_DOT, true),
                     sunMapShowSunMarker = prefs.getBoolean(KEY_SUN_MAP_SHOW_SUN, true),
+                    walletIconStyle = WalletIconStyle.of(prefs.getString(KEY_WALLET_ICON_STYLE, null)),
+                    yearProgressStyle = YearProgressStyle.of(prefs.getString(KEY_YEAR_STYLE, null)),
+                    yearProgressSpan = ProgressSpan.of(prefs.getString(KEY_YEAR_SPAN, null)),
+                    yearTitleMode = YearTitleMode.of(prefs.getString(KEY_YEAR_TITLE, null)),
+                    yearMetricMode = ProgressMetricMode.of(prefs.getString(KEY_YEAR_METRIC, null)),
+                    yearSubtitleMode = ProgressSubtitleMode.of(prefs.getString(KEY_YEAR_SUBTITLE, null)),
+                    yearCustomFillColor = prefs.getBoolean(KEY_YEAR_CUSTOM_FILL, false),
+                    yearFillColor = prefs.getInt(KEY_YEAR_FILL_COLOR, Color.WHITE),
+                    yearCustomTrackColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TRACK, false),
+                    yearTrackColor = prefs.getInt(KEY_YEAR_TRACK_COLOR, DEFAULT_YEAR_TRACK),
+                    yearCustomTextColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TEXT, false),
+                    yearTextColor = prefs.getInt(KEY_YEAR_TEXT_COLOR, Color.WHITE),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
                 )
             }.getOrDefault(WhatWidgetSettings())

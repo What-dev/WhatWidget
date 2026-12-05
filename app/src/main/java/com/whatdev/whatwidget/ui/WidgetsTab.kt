@@ -45,19 +45,29 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.launch
 import com.whatdev.whatwidget.CardShape
 import com.whatdev.whatwidget.FlashlightBrightnessMode
 import com.whatdev.whatwidget.GaugeColorMode
 import com.whatdev.whatwidget.OtherWidgetsMode
+import com.whatdev.whatwidget.ProgressMetricMode
+import com.whatdev.whatwidget.ProgressSpan
+import com.whatdev.whatwidget.ProgressSubtitleMode
 import com.whatdev.whatwidget.SunMapThemeMode
 import com.whatdev.whatwidget.TemperatureUnit
+import com.whatdev.whatwidget.WalletIconStyle
 import com.whatdev.whatwidget.WhatWidgetSettings
 import com.whatdev.whatwidget.WidgetKind
 import com.whatdev.whatwidget.WindRingColorMode
 import com.whatdev.whatwidget.WindSpeedUnit
+import com.whatdev.whatwidget.YearProgressStyle
+import com.whatdev.whatwidget.YearTitleMode
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
@@ -72,6 +82,8 @@ private enum class WidgetPage(val label: String, val kind: WidgetKind?) {
     WIND_RING("Wind Ring", WidgetKind.WIND_RING),
     WIND_COMET("Wind Comet", WidgetKind.WIND_COMET),
     WIND_BEZEL("Wind Dial", WidgetKind.WIND_BEZEL),
+    WALLET("Wallet", WidgetKind.WALLET),
+    YEAR_PROGRESS("Year Progress", WidgetKind.YEAR_PROGRESS),
     FLASHLIGHT("Flashlight", WidgetKind.FLASHLIGHT),
     TEXT("Text", WidgetKind.TEXT),
     OTHER("All Other", null),
@@ -233,6 +245,8 @@ internal fun WidgetsTab(
                             colors = colors,
                             onUpdateSettings = onUpdateSettings,
                         )
+                        WidgetPage.WALLET -> WalletSettings(settings, colors, onUpdateSettings)
+                        WidgetPage.YEAR_PROGRESS -> YearProgressSettings(settings, colors, onUpdateSettings)
                         WidgetPage.FLASHLIGHT -> FlashlightSettings(settings, maxTorchStrength, colors, onUpdateSettings)
                         WidgetPage.TEXT -> TextWidgetSettings(
                             settings = settings,
@@ -405,6 +419,14 @@ private fun SunPathSettings(
             onCheckedChange = { onUpdateSettings(settings.copy(sunPathCircularSky = it)) },
         )
     }
+
+    SettingSwitchRow(
+        title = "Night-Time Trough Graph",
+        subtitle = "Shift the wave 12 hours after sunset so the night valley stays centered in view",
+        checked = settings.sunPathNightGraph,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(sunPathNightGraph = it)) },
+    )
 
     SettingSwitchRow(
         title = "Show Next Sunrise / Sunset Time",
@@ -586,6 +608,262 @@ private fun WindSettings(
         foregroundLabel = if (kind == WidgetKind.WIND_RING) "Custom speed text color" else "Custom speed & accent color",
         onUpdateSettings = onUpdateSettings,
     )
+}
+
+@Composable
+private fun WalletSettings(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = "1×1 quick-launch shortcut that prompts fingerprint/PIN unlock and opens Google Wallet.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    Text("Icon Style", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val styles = WalletIconStyle.entries
+    SegmentButton(
+        items = styles.map { it.label },
+        selectedIndex = settings.walletIconStyle.ordinal,
+        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(walletIconStyle = styles[idx])) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = WidgetKind.WALLET,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Custom wallet icon color",
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun YearProgressSettings(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = "2×1 progress complication tracking the Year, Month, Week, or Day. Every option works interchangeably across all three styles. Tap on lock screen to open Calendar.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    DropdownSelectorRow(
+        title = "Style",
+        options = YearProgressStyle.entries,
+        selected = settings.yearProgressStyle,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(yearProgressStyle = it)) },
+    )
+
+    DropdownSelectorRow(
+        title = "Time Span",
+        options = ProgressSpan.entries,
+        selected = settings.yearProgressSpan,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(yearProgressSpan = it)) },
+    )
+
+    DropdownSelectorRow(
+        title = "Title Format",
+        options = YearTitleMode.entries,
+        selected = settings.yearTitleMode,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(yearTitleMode = it)) },
+    )
+
+    DropdownSelectorRow(
+        title = "Top-Right Readout",
+        options = ProgressMetricMode.entries,
+        selected = settings.yearMetricMode,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(yearMetricMode = it)) },
+    )
+
+    DropdownSelectorRow(
+        title = "Subtitle Counter",
+        options = ProgressSubtitleMode.entries,
+        selected = settings.yearSubtitleMode,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(yearSubtitleMode = it)) },
+    )
+
+    HorizontalDivider()
+
+    SettingSwitchRow(
+        title = "Custom Active Fill Color",
+        checked = settings.yearCustomFillColor,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(yearCustomFillColor = it)) },
+    )
+    if (settings.yearCustomFillColor) {
+        ColorPickerSection(
+            label = "Active dots / ticks / bar color",
+            color = settings.yearFillColor,
+            allowAlpha = false,
+            isForeground = true,
+            colors = colors,
+            onColorChange = { onUpdateSettings(settings.copy(yearFillColor = it)) },
+        )
+    }
+
+    SettingSwitchRow(
+        title = "Custom Unfilled Track Color",
+        checked = settings.yearCustomTrackColor,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(yearCustomTrackColor = it)) },
+    )
+    if (settings.yearCustomTrackColor) {
+        ColorPickerSection(
+            label = "Unfilled track color",
+            color = settings.yearTrackColor,
+            allowAlpha = true,
+            isForeground = false,
+            colors = colors,
+            onColorChange = { onUpdateSettings(settings.copy(yearTrackColor = it)) },
+        )
+    }
+
+    SettingSwitchRow(
+        title = "Custom Text Color",
+        checked = settings.yearCustomTextColor,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(yearCustomTextColor = it)) },
+    )
+    if (settings.yearCustomTextColor) {
+        ColorPickerSection(
+            label = "Title, readout & subtitle color",
+            color = settings.yearTextColor,
+            allowAlpha = false,
+            isForeground = true,
+            colors = colors,
+            onColorChange = { onUpdateSettings(settings.copy(yearTextColor = it)) },
+        )
+    }
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = WidgetKind.YEAR_PROGRESS,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Default foreground color",
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun <T> DropdownSelectorRow(
+    title: String,
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    colors: WhatWidgetColors,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val triggerShape = RoundedCornerShape(12.dp)
+    val menuShape = SquircleShape(16.dp)
+    val density = LocalDensity.current
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(triggerShape)
+                .clickable { expanded = true }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+            )
+            Row(
+                modifier = Modifier
+                    .clip(triggerShape)
+                    .background(colors.canvas)
+                    .border(1.dp, colors.divider, triggerShape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = labelOf(selected),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.accent,
+                )
+                Text(
+                    text = "▾",
+                    fontSize = 13.sp,
+                    color = colors.secondary,
+                )
+            }
+        }
+
+        if (expanded) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, with(density) { 44.dp.roundToPx() }),
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(230.dp)
+                        .clip(menuShape)
+                        .background(colors.card)
+                        .border(1.dp, colors.divider, menuShape)
+                        .padding(vertical = 6.dp),
+                ) {
+                    options.forEach { option ->
+                        val isSelected = option == selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expanded = false
+                                    onSelect(option)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = labelOf(option),
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) colors.accent else colors.primary,
+                            )
+                            if (isSelected) {
+                                Text(
+                                    text = "✓",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

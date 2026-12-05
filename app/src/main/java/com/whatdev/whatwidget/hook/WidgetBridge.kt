@@ -1,6 +1,7 @@
 package com.whatdev.whatwidget.hook
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Path
 import android.os.Handler
@@ -263,7 +264,58 @@ internal class WidgetBridge(
                 }
             }
         }
+
+        // Wire Google Wallet shortcut via KeyguardActivityLauncher (prompts unlock on keyguard).
+        if (kind == WidgetKind.WALLET && host == WhatWidgetSpec.SYSTEM_UI &&
+            !isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url
+        ) {
+            view.isClickable = true
+            view.setOnClickListener {
+                openGoogleWallet()
+            }
+        }
+
+        // Wire Year Progress tap to open Calendar via KeyguardActivityLauncher.
+        if (kind == WidgetKind.YEAR_PROGRESS && host == WhatWidgetSpec.SYSTEM_UI &&
+            !isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url
+        ) {
+            view.isClickable = true
+            view.setOnClickListener {
+                openCalendar()
+            }
+        }
         return view
+    }
+
+    private fun openCalendar() {
+        val launcher = activityLauncher ?: return
+        if (launcher.launchPackage(
+                "com.coloros.calendar",
+                "com.oplus.calendar",
+                "com.google.android.calendar",
+                "com.oneplus.calendar",
+            )
+        ) {
+            return
+        }
+        val calIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+        launcher.launch(calIntent)
+    }
+
+    private fun openGoogleWallet() {
+        val launcher = activityLauncher ?: return
+        if (launcher.launchPackage(
+                "com.google.android.apps.walletnfcrel",
+                "com.google.android.apps.nbu.paisa.user",
+            )
+        ) {
+            return
+        }
+        val gmsPayIntent = Intent("com.google.android.gms.pay.VIEW_HOME")
+            .setPackage("com.google.android.gms")
+        if (hostContext.packageManager.resolveActivity(gmsPayIntent, 0) != null) {
+            launcher.launch(gmsPayIntent)
+        }
     }
 
     // ---- Wallpaper / theme colour updates ---------------------------------------------------

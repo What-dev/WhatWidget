@@ -74,11 +74,11 @@ enum class WidgetKind(
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
-            this == WIND_RING ||
-            this == WIND_COMET ||
-            this == WIND_BEZEL ||
-            this == SUN_PATH ||
-            this == SUN_MAP
+                this == WIND_RING ||
+                this == WIND_COMET ||
+                this == WIND_BEZEL ||
+                this == SUN_PATH ||
+                this == SUN_MAP
 
     val url: String = "whatwidget://${WhatWidgetSpec.PACKAGE}/$key"
 
@@ -429,9 +429,7 @@ data class WhatWidgetSettings(
             val override = overrides[kind]
             val prefix = "widget_${kind.key}_"
             editor.putBoolean("${prefix}override", override != null)
-            if (override != null) {
-                override.writeTo(editor, prefix)
-            }
+            override?.writeTo(editor, prefix)
         }
         return editor
     }

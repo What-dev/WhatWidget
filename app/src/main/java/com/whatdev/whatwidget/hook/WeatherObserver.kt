@@ -29,9 +29,12 @@ internal class WeatherObserver(
         Thread(r, "WhatWidget-Weather").apply { isDaemon = true }
     }
     private val listeners = CopyOnWriteArraySet<(WeatherSnapshot?) -> Unit>()
-    @Volatile private var latest: WeatherSnapshot? = null
-    @Volatile private var registered = false
-    @Volatile private var closed = false
+    @Volatile
+    private var latest: WeatherSnapshot? = null
+    @Volatile
+    private var registered = false
+    @Volatile
+    private var closed = false
 
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -162,7 +165,7 @@ internal class WeatherObserver(
                     0
                 }
                 val now = System.currentTimeMillis()
-                val isNight = sunrise > 0L && sunset > 0L && (now < sunrise || now >= sunset)
+                val isNight = sunrise > 0L && sunset > 0L && (now !in sunrise..<sunset)
 
                 bestDate = date
                 best = WeatherSnapshot(
@@ -205,8 +208,10 @@ internal class WeatherObserver(
             val latIdx = cursor.getColumnIndex("latitude")
             val lonIdx = cursor.getColumnIndex("longitude")
             val cityId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getInt(idIdx) else null
-            val lat = if (latIdx >= 0 && !cursor.isNull(latIdx)) normalizeCoord(cursor.getDouble(latIdx), 90.0) else null
-            val lon = if (lonIdx >= 0 && !cursor.isNull(lonIdx)) normalizeCoord(cursor.getDouble(lonIdx), 180.0) else null
+            val lat =
+                if (latIdx >= 0 && !cursor.isNull(latIdx)) normalizeCoord(cursor.getDouble(latIdx), 90.0) else null
+            val lon =
+                if (lonIdx >= 0 && !cursor.isNull(lonIdx)) normalizeCoord(cursor.getDouble(lonIdx), 180.0) else null
             ActiveCity(cityId, lat, lon)
         }
     }.getOrNull()
@@ -240,20 +245,31 @@ internal class WeatherObserver(
             return when {
                 "thunder" in d || "storm" in d || "lightning" in d || weatherId in listOf(4, 25, 26, 27) ->
                     WeatherCondition.THUNDERSTORM
+
                 "snow" in d || "sleet" in d || "blizzard" in d || "flurr" in d || "hail" in d || "ice" in d ->
                     WeatherCondition.SNOW
+
                 "rain" in d || "shower" in d || "drizzle" in d || weatherId in listOf(3, 7, 8, 9, 10, 11, 12) ->
                     WeatherCondition.RAIN
+
                 "fog" in d || "mist" in d || "haze" in d || "smoke" in d || "dust" in d || "sand" in d ->
                     WeatherCondition.FOG
+
                 "wind" in d || "breez" in d || "gale" in d ->
                     WeatherCondition.WINDY
-                "partly" in d || "mostly sunny" in d || "mostly clear" in d || "scattered cloud" in d || weatherId in listOf(55, 58) ->
+
+                "partly" in d || "mostly sunny" in d || "mostly clear" in d || "scattered cloud" in d || weatherId in listOf(
+                    55,
+                    58
+                ) ->
                     WeatherCondition.PARTLY_CLOUDY
+
                 "overcast" in d || "cloud" in d || weatherId in listOf(57, 59) ->
                     WeatherCondition.CLOUDY
+
                 "sun" in d || "clear" in d || "fair" in d || weatherId == 54 ->
                     WeatherCondition.CLEAR
+
                 else -> WeatherCondition.PARTLY_CLOUDY
             }
         }

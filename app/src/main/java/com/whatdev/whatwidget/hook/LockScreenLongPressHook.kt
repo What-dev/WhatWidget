@@ -81,7 +81,11 @@ internal class LockScreenLongPressHook(
         runCatching { Class.forName("com.android.systemui.Dependency", false, systemUiLoader) }.getOrNull()
     }
     private val sDependencyField by lazy {
-        dependencyClass?.let { runCatching { it.getDeclaredField("sDependency").apply { isAccessible = true } }.getOrNull() }
+        dependencyClass?.let {
+            runCatching {
+                it.getDeclaredField("sDependency").apply { isAccessible = true }
+            }.getOrNull()
+        }
     }
     private val getDependencyInner by lazy {
         dependencyClass?.let { runCatching { it.getMethod("getDependencyInner", Any::class.java) }.getOrNull() }
@@ -143,15 +147,17 @@ internal class LockScreenLongPressHook(
                 tracking = true
                 main.postDelayed(triggerLongPress, LONG_PRESS_TIMEOUT_MS)
             }
+
             MotionEvent.ACTION_MOVE -> {
                 if (tracking && hypot(event.rawX - downX, event.rawY - downY) > touchSlop) {
                     cancelPending()
                 }
             }
+
             MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL,
-            -> cancelPending()
+                -> cancelPending()
         }
     }
 
@@ -200,7 +206,7 @@ internal class LockScreenLongPressHook(
             }
 
             val isNight = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
+                    Configuration.UI_MODE_NIGHT_YES
             val iconColor = if (isNight) 0xE6FFFFFF.toInt() else 0xD9000000.toInt()
             val iconDrawable = StyleMenuIconDrawable(ctx.resources.displayMetrics.density, iconColor)
 
@@ -414,7 +420,7 @@ internal class LockScreenLongPressHook(
         val loc = IntArray(2)
         content.getLocationOnScreen(loc)
         return rawX >= loc[0] && rawX <= loc[0] + content.width &&
-            rawY >= loc[1] && rawY <= loc[1] + content.height
+                rawY >= loc[1] && rawY <= loc[1] + content.height
     }
 
     private fun isOverInteractiveChild(root: View, rawX: Float, rawY: Float): Boolean {
@@ -507,7 +513,7 @@ internal class LockScreenLongPressHook(
             strokePaint.colorFilter = colorFilter
         }
 
-        @Deprecated("Deprecated in Java")
+        @Deprecated("Deprecated in Java", ReplaceWith("PixelFormat.TRANSLUCENT", "android.graphics.PixelFormat"))
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 

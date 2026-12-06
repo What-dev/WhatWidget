@@ -66,6 +66,7 @@ import com.whatdev.whatwidget.WhatWidgetSettings
 import com.whatdev.whatwidget.WidgetKind
 import com.whatdev.whatwidget.WindRingColorMode
 import com.whatdev.whatwidget.WindSpeedUnit
+import com.whatdev.whatwidget.WindStyle
 import com.whatdev.whatwidget.YearProgressStyle
 import com.whatdev.whatwidget.YearTitleMode
 import io.github.suqi8.coui.kmp.basic.Button
@@ -79,9 +80,7 @@ private enum class WidgetPage(val label: String, val kind: WidgetKind?) {
     TEMPERATURE("Temperature", WidgetKind.TEMPERATURE),
     SUN_PATH("Sun Path", WidgetKind.SUN_PATH),
     SUN_MAP("Sun Map", WidgetKind.SUN_MAP),
-    WIND_RING("Wind Ring", WidgetKind.WIND_RING),
-    WIND_COMET("Wind Comet", WidgetKind.WIND_COMET),
-    WIND_BEZEL("Wind Dial", WidgetKind.WIND_BEZEL),
+    WIND("Wind", WidgetKind.WIND),
     WALLET("Wallet", WidgetKind.WALLET),
     YEAR_PROGRESS("Year Progress", WidgetKind.YEAR_PROGRESS),
     FLASHLIGHT("Flashlight", WidgetKind.FLASHLIGHT),
@@ -224,23 +223,7 @@ internal fun WidgetsTab(
                         WidgetPage.TEMPERATURE -> TemperatureSettings(settings, colors, onUpdateSettings)
                         WidgetPage.SUN_PATH -> SunPathSettings(settings, colors, onUpdateSettings)
                         WidgetPage.SUN_MAP -> SunMapSettings(settings, colors, onUpdateSettings)
-                        WidgetPage.WIND_RING -> WindSettings(
-                            kind = WidgetKind.WIND_RING,
-                            description = "Full circular gauge with centered wind speed and an overhanging white heading dot. Choose classic orange, speed-mapped wind levels, or a custom ring color.",
-                            settings = settings,
-                            colors = colors,
-                            onUpdateSettings = onUpdateSettings,
-                        )
-                        WidgetPage.WIND_COMET -> WindSettings(
-                            kind = WidgetKind.WIND_COMET,
-                            description = "Tapered speed-colored comet arc streaming into an overhanging white heading dot. Arc length and color scale with wind speed.",
-                            settings = settings,
-                            colors = colors,
-                            onUpdateSettings = onUpdateSettings,
-                        )
-                        WidgetPage.WIND_BEZEL -> WindSettings(
-                            kind = WidgetKind.WIND_BEZEL,
-                            description = "24-tick compass bezel whose dashes fade smoothly to transparent by 130° away from the wind heading, with an orbiting speed-colored pointer.",
+                        WidgetPage.WIND -> WindSettings(
                             settings = settings,
                             colors = colors,
                             onUpdateSettings = onUpdateSettings,
@@ -552,13 +535,24 @@ private fun SunMapSettings(
 
 @Composable
 private fun WindSettings(
-    kind: WidgetKind,
-    description: String,
     settings: WhatWidgetSettings,
     colors: WhatWidgetColors,
     onUpdateSettings: (WhatWidgetSettings) -> Unit,
 ) {
-    Text(text = description, fontSize = 13.sp, color = colors.secondary)
+    Text(
+        text = "1×1 wind speed and heading complication with Ring, Comet, and Dial styles.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    DropdownSelectorRow(
+        title = "Style",
+        options = WindStyle.entries,
+        selected = settings.windStyle,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(windStyle = it)) },
+    )
 
     Text("Speed Unit", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
     val windUnits = WindSpeedUnit.entries
@@ -569,7 +563,7 @@ private fun WindSettings(
         modifier = Modifier.fillMaxWidth(),
     )
 
-    if (kind == WidgetKind.WIND_RING) {
+    if (settings.windStyle == WindStyle.RING) {
         Text("Ring Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
         val ringModes = WindRingColorMode.entries
         SegmentButton(
@@ -602,10 +596,14 @@ private fun WindSettings(
     HorizontalDivider()
 
     WidgetOverrideSection(
-        kind = kind,
+        kind = WidgetKind.WIND,
         settings = settings,
         colors = colors,
-        foregroundLabel = if (kind == WidgetKind.WIND_RING) "Custom speed text color" else "Custom speed & accent color",
+        foregroundLabel = if (settings.windStyle == WindStyle.RING) {
+            "Custom speed text color"
+        } else {
+            "Custom speed & accent color"
+        },
         onUpdateSettings = onUpdateSettings,
     )
 }

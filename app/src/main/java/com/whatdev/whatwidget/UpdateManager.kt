@@ -55,68 +55,20 @@ internal object UpdateManager {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: WhatWidgetSpec.VERSION
     }.getOrDefault(WhatWidgetSpec.VERSION)
 
+    fun isDebugBuild(context: Context): Boolean =
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     fun checkForUpdates(context: Context, onState: (UpdateState) -> Unit) {
         val appContext = context.applicationContext
         val currentVersion = installedVersionName(appContext)
-        val isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val wantDebug = isDebugBuild(appContext)
 
         onState(UpdateState.Checking)
         io.execute {
             val nextState = runCatching {
-                val jsonText = fetchText(WhatWidgetSpec.LATEST_RELEASE_API_URL)
-                val json = JSONObject(jsonText)
-                val tagName = json.optString("tag_name", "").trim()
-                if (tagName.isEmpty()) error("No release tag found")
-
-                val remoteVersion = tagName.removePrefix("v").removePrefix("V").trim()
-                val title = json.optString("name", tagName).ifBlank { tagName }
-                val notes = json.optString("body", "").trim()
-                val htmlUrl = json.optString("html_url", WhatWidgetSpec.RELEASES_URL)
-
-                val assets = json.optJSONArray("assets")
-                var chosenName: String? = null
-                var chosenUrl: String? = null
-                var fallbackName: String? = null
-                var fallbackUrl: String? = null
-
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name", "")
-                        val url = asset.optString("browser_download_url", "")
-                        if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) continue
-                        if (fallbackUrl == null) {
-                            fallbackName = name
-                            fallbackUrl = url
-                        }
-                        val lower = name.lowercase()
-                        val matchesVariant = if (isDebugBuild) {
-                            "debug" in lower
-                        } else {
-                            "release" in lower || "debug" !in lower
-                        }
-                        if (matchesVariant && chosenUrl == null) {
-                            chosenName = name
-                            chosenUrl = url
-                        }
-                    }
-                }
-
-                val finalName = chosenName ?: fallbackName
-                val finalUrl = chosenUrl ?: fallbackUrl
-
-                if (isNewerVersion(remoteVersion, currentVersion) && finalName != null && finalUrl != null) {
-                    UpdateState.Available(
-                        ReleaseInfo(
-                            tagName = tagName,
-                            versionName = remoteVersion,
-                            title = title,
-                            notes = notes,
-                            apkName = finalName,
-                            apkUrl = finalUrl,
-                            htmlUrl = htmlUrl,
-                        ),
-                    )
+                val release = fetchLatestRelease(wantDebug = wantDebug, allowFallback = true)
+                if (release != null && isNewerVersion(release.versionName, currentVersion)) {
+                    UpdateState.Available(release)
                 } else {
                     cleanCachedApks(appContext)
                     UpdateState.UpToDate(currentVersion)
@@ -126,6 +78,90 @@ internal object UpdateManager {
             }
             main.post { onState(nextState) }
         }
+    }
+
+    fun fetchAndDownloadVariant(
+        context: Context,
+        wantDebug: Boolean,
+        onState: (UpdateState) -> Unit,
+        onReady: (File) -> Unit,
+    ) {
+        val appContext = context.applicationContext
+        onState(UpdateState.Checking)
+        io.execute {
+            runCatching {
+                fetchLatestRelease(wantDebug = wantDebug, allowFallback = false)
+                    ?: error("No ${if (wantDebug) "debug" else "release"} APK found in the latest GitHub Release")
+            }.onSuccess { release ->
+                main.post {
+                    downloadUpdate(
+                        context = appContext,
+                        release = release,
+                        onState = onState,
+                        onReady = onReady,
+                    )
+                }
+            }.onFailure { err ->
+                main.post {
+                    onState(UpdateState.Error(err.message ?: "Could not reach GitHub Releases"))
+                }
+            }
+        }
+    }
+
+    private fun fetchLatestRelease(wantDebug: Boolean, allowFallback: Boolean): ReleaseInfo? {
+        val jsonText = fetchText(WhatWidgetSpec.LATEST_RELEASE_API_URL)
+        val json = JSONObject(jsonText)
+        val tagName = json.optString("tag_name", "").trim()
+        if (tagName.isEmpty()) error("No release tag found")
+
+        val remoteVersion = tagName.removePrefix("v").removePrefix("V").trim()
+        val title = json.optString("name", tagName).ifBlank { tagName }
+        val notes = json.optString("body", "").trim()
+        val htmlUrl = json.optString("html_url", WhatWidgetSpec.RELEASES_URL)
+
+        val assets = json.optJSONArray("assets")
+        var chosenName: String? = null
+        var chosenUrl: String? = null
+        var fallbackName: String? = null
+        var fallbackUrl: String? = null
+
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                val url = asset.optString("browser_download_url", "")
+                if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) continue
+                if (fallbackUrl == null) {
+                    fallbackName = name
+                    fallbackUrl = url
+                }
+                val lower = name.lowercase()
+                val matchesVariant = if (wantDebug) {
+                    "debug" in lower
+                } else {
+                    "release" in lower || "debug" !in lower
+                }
+                if (matchesVariant && chosenUrl == null) {
+                    chosenName = name
+                    chosenUrl = url
+                }
+            }
+        }
+
+        val finalName = chosenName ?: if (allowFallback) fallbackName else null
+        val finalUrl = chosenUrl ?: if (allowFallback) fallbackUrl else null
+        if (finalName == null || finalUrl == null) return null
+
+        return ReleaseInfo(
+            tagName = tagName,
+            versionName = remoteVersion,
+            title = title,
+            notes = notes,
+            apkName = finalName,
+            apkUrl = finalUrl,
+            htmlUrl = htmlUrl,
+        )
     }
 
     fun downloadUpdate(

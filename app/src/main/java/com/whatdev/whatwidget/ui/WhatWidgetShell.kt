@@ -75,6 +75,7 @@ internal fun WhatWidgetShell(
     showUpdateBanner: Boolean,
     onDismissUpdateBanner: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onSwitchBuildVariant: (Boolean) -> Unit,
     onStartUpdate: () -> Unit,
     onUpdateSettings: (WhatWidgetSettings) -> Unit,
     onRequestScope: () -> Unit,
@@ -189,6 +190,7 @@ internal fun WhatWidgetShell(
                             bottomInset = dockSpace,
                             updateState = updateState,
                             onCheckForUpdates = onCheckForUpdates,
+                            onSwitchBuildVariant = onSwitchBuildVariant,
                             onStartUpdate = onStartUpdate,
                         )
                     }

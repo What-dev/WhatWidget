@@ -117,6 +117,7 @@ class WhatWidgetCardView(
                 }
                 contentDescription = kind.label
             }
+
             WidgetKind.WALLET -> {
                 textView = null
                 flashlightView = null
@@ -131,6 +132,7 @@ class WhatWidgetCardView(
                 }
                 contentDescription = "Google Wallet"
             }
+
             WidgetKind.TEXT -> {
                 flashlightView = null
                 walletView = null
@@ -152,6 +154,7 @@ class WhatWidgetCardView(
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                 }.also { addView(it, LayoutParams(MATCH, MATCH)) }
             }
+
             WidgetKind.TEMPERATURE -> {
                 textView = null
                 flashlightView = null
@@ -166,10 +169,8 @@ class WhatWidgetCardView(
                 }
                 contentDescription = kind.label
             }
-            WidgetKind.WIND_RING,
-            WidgetKind.WIND_COMET,
-            WidgetKind.WIND_BEZEL,
-            -> {
+
+            WidgetKind.WIND -> {
                 textView = null
                 flashlightView = null
                 walletView = null
@@ -177,12 +178,13 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
-                windView = WindSpeedView(context, isAod, kind).also { view ->
+                windView = WindSpeedView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
                 contentDescription = kind.label
             }
+
             WidgetKind.SUN_PATH -> {
                 textView = null
                 flashlightView = null
@@ -197,6 +199,7 @@ class WhatWidgetCardView(
                 }
                 contentDescription = kind.label
             }
+
             WidgetKind.SUN_MAP -> {
                 textView = null
                 flashlightView = null
@@ -211,6 +214,7 @@ class WhatWidgetCardView(
                 }
                 contentDescription = kind.label
             }
+
             WidgetKind.YEAR_PROGRESS -> {
                 textView = null
                 flashlightView = null
@@ -266,7 +270,11 @@ class WhatWidgetCardView(
                 kind.label
             } else {
                 val unit = state.temperatureUnit
-                "${unit.convertFromCelsius(snapshot.currentC)}${unit.label}, low ${unit.convertFromCelsius(snapshot.lowC)}, high ${unit.convertFromCelsius(snapshot.highC)}"
+                "${unit.convertFromCelsius(snapshot.currentC)}${unit.label}, low ${unit.convertFromCelsius(snapshot.lowC)}, high ${
+                    unit.convertFromCelsius(
+                        snapshot.highC
+                    )
+                }"
             }
         }
         windView?.let { view ->
@@ -296,9 +304,9 @@ class WhatWidgetCardView(
         val shapeChanged = oldAppearance.shape != newAppearance.shape
         val backgroundChanged =
             shapeChanged ||
-                oldAppearance.backgroundMode != newAppearance.backgroundMode ||
-                oldAppearance.contourGlow != newAppearance.contourGlow ||
-                oldAppearance.solidBackgroundColor != newAppearance.solidBackgroundColor
+                    oldAppearance.backgroundMode != newAppearance.backgroundMode ||
+                    oldAppearance.contourGlow != newAppearance.contourGlow ||
+                    oldAppearance.solidBackgroundColor != newAppearance.solidBackgroundColor
         state = newState
         applyForeground()
         applyText()
@@ -352,6 +360,7 @@ class WhatWidgetCardView(
             gaugeColorMode = state.temperatureGaugeColor,
         )
         windView?.setStyle(
+            style = state.windStyle,
             customForeground = customColor,
             unit = state.windUnit,
             accentColorMode = state.windArrowColor,
@@ -487,6 +496,7 @@ class WhatWidgetCardView(
                 setColor(0x40FFFFFF)
                 if (appearance.contourGlow) setStroke((1.3f * density).roundToInt(), 0x99FFFFFF.toInt())
             }
+
             BackgroundMode.BLUR -> setColor(0x33000000)
             BackgroundMode.SOLID -> setColor(appearance.solidBackgroundColor)
         }
@@ -1018,6 +1028,7 @@ private class TemperatureGaugeView(
             WeatherCondition.CLEAR -> {
                 if (isNight) drawMoon(canvas, cx, cy, size * 0.44f) else drawSun(canvas, cx, cy, size * 0.46f)
             }
+
             WeatherCondition.PARTLY_CLOUDY -> {
                 val accentCx = cx + size * 0.18f
                 val accentCy = cy - size * 0.16f
@@ -1028,9 +1039,11 @@ private class TemperatureGaugeView(
                 }
                 drawCloud(canvas, cx - size * 0.06f, cy + size * 0.12f, size * 0.78f)
             }
+
             WeatherCondition.CLOUDY -> {
                 drawCloud(canvas, cx, cy + size * 0.04f, size * 0.90f)
             }
+
             WeatherCondition.RAIN -> {
                 drawCloud(canvas, cx, cy - size * 0.10f, size * 0.82f)
                 iconStrokePaint.strokeWidth = size * 0.095f
@@ -1041,6 +1054,7 @@ private class TemperatureGaugeView(
                     canvas.drawLine(x, topY, x - size * 0.07f, botY, iconStrokePaint)
                 }
             }
+
             WeatherCondition.THUNDERSTORM -> {
                 drawCloud(canvas, cx, cy - size * 0.12f, size * 0.82f)
                 iconPath.reset()
@@ -1053,6 +1067,7 @@ private class TemperatureGaugeView(
                 iconPath.close()
                 canvas.drawPath(iconPath, iconFillPaint)
             }
+
             WeatherCondition.SNOW -> {
                 drawCloud(canvas, cx, cy - size * 0.12f, size * 0.82f)
                 val dotR = size * 0.065f
@@ -1060,17 +1075,49 @@ private class TemperatureGaugeView(
                 canvas.drawCircle(cx, cy + size * 0.38f, dotR, iconFillPaint)
                 canvas.drawCircle(cx + size * 0.20f, cy + size * 0.30f, dotR, iconFillPaint)
             }
+
             WeatherCondition.FOG -> {
                 drawCloud(canvas, cx, cy - size * 0.14f, size * 0.78f)
                 iconStrokePaint.strokeWidth = size * 0.095f
-                canvas.drawLine(cx - size * 0.34f, cy + size * 0.24f, cx + size * 0.34f, cy + size * 0.24f, iconStrokePaint)
-                canvas.drawLine(cx - size * 0.24f, cy + size * 0.40f, cx + size * 0.24f, cy + size * 0.40f, iconStrokePaint)
+                canvas.drawLine(
+                    cx - size * 0.34f,
+                    cy + size * 0.24f,
+                    cx + size * 0.34f,
+                    cy + size * 0.24f,
+                    iconStrokePaint
+                )
+                canvas.drawLine(
+                    cx - size * 0.24f,
+                    cy + size * 0.40f,
+                    cx + size * 0.24f,
+                    cy + size * 0.40f,
+                    iconStrokePaint
+                )
             }
+
             WeatherCondition.WINDY -> {
                 iconStrokePaint.strokeWidth = size * 0.11f
-                canvas.drawLine(cx - size * 0.38f, cy - size * 0.12f, cx + size * 0.26f, cy - size * 0.12f, iconStrokePaint)
-                canvas.drawLine(cx - size * 0.28f, cy + size * 0.08f, cx + size * 0.38f, cy + size * 0.08f, iconStrokePaint)
-                canvas.drawLine(cx - size * 0.18f, cy + size * 0.28f, cx + size * 0.20f, cy + size * 0.28f, iconStrokePaint)
+                canvas.drawLine(
+                    cx - size * 0.38f,
+                    cy - size * 0.12f,
+                    cx + size * 0.26f,
+                    cy - size * 0.12f,
+                    iconStrokePaint
+                )
+                canvas.drawLine(
+                    cx - size * 0.28f,
+                    cy + size * 0.08f,
+                    cx + size * 0.38f,
+                    cy + size * 0.08f,
+                    iconStrokePaint
+                )
+                canvas.drawLine(
+                    cx - size * 0.18f,
+                    cy + size * 0.28f,
+                    cx + size * 0.20f,
+                    cy + size * 0.28f,
+                    iconStrokePaint
+                )
             }
         }
     }
@@ -1092,7 +1139,8 @@ private class TemperatureGaugeView(
     private fun drawMoon(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
         iconPath.reset()
         val full = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
-        val cutout = Path().apply { addCircle(cx + radius * 0.42f, cy - radius * 0.24f, radius * 0.86f, Path.Direction.CW) }
+        val cutout =
+            Path().apply { addCircle(cx + radius * 0.42f, cy - radius * 0.24f, radius * 0.86f, Path.Direction.CW) }
         iconPath.op(full, cutout, Path.Op.DIFFERENCE)
         canvas.drawPath(iconPath, iconFillPaint)
     }
@@ -1170,17 +1218,17 @@ private class TemperatureGaugeView(
 
 /**
  * Programmatically drawn 1×1 Wind Speed & Direction complications:
- *  - [WidgetKind.WIND_RING]: Full 360° orange circular gauge + centered speed + overhanging white heading dot.
- *  - [WidgetKind.WIND_COMET]: Tapered speed-colored comet tailwind ring + overhanging white heading dot.
- *  - [WidgetKind.WIND_BEZEL]: 24-tick compass bezel fading smoothly to transparent by 130° + orbiting pointer.
+ *  - [WindStyle.RING]: Full 360° orange circular gauge + centered speed + overhanging white heading dot.
+ *  - [WindStyle.COMET]: Tapered speed-colored comet tailwind ring + overhanging white heading dot.
+ *  - [WindStyle.DIAL]: 24-tick compass bezel fading smoothly to transparent by 130° + orbiting pointer.
  */
 @SuppressLint("ViewConstructor")
 private class WindSpeedView(
     context: Context,
     private val isAod: Boolean,
-    private val kind: WidgetKind,
 ) : View(context) {
     private var snapshot: WeatherSnapshot? = null
+    private var style: WindStyle = WindStyle.RING
     private var customForeground: Int? = null
     private var unit: WindSpeedUnit = WindSpeedUnit.KMH
     private var accentColorMode: GaugeColorMode = GaugeColorMode.DEFAULT
@@ -1211,18 +1259,21 @@ private class WindSpeedView(
     }
 
     fun setStyle(
+        style: WindStyle,
         customForeground: Int?,
         unit: WindSpeedUnit,
         accentColorMode: GaugeColorMode,
         ringColorMode: WindRingColorMode,
         ringCustomColor: Int,
     ) {
-        if (this.customForeground == customForeground &&
+        if (this.style == style &&
+            this.customForeground == customForeground &&
             this.unit == unit &&
             this.accentColorMode == accentColorMode &&
             this.ringColorMode == ringColorMode &&
             this.ringCustomColor == ringCustomColor
         ) return
+        this.style = style
         this.customForeground = customForeground
         this.unit = unit
         this.accentColorMode = accentColorMode
@@ -1242,10 +1293,10 @@ private class WindSpeedView(
         val weather = snapshot
         val flowDegrees = if (weather != null) (weather.windDegrees + 180) % 360 else 0
 
-        when (kind) {
-            WidgetKind.WIND_RING -> drawCompassRing(canvas, w, h, side, fgColor, weather, flowDegrees)
-            WidgetKind.WIND_COMET -> drawCometRing(canvas, w, h, side, fgColor, weather, flowDegrees)
-            else -> drawCompassBezel(canvas, w, h, side, fgColor, weather, flowDegrees)
+        when (style) {
+            WindStyle.RING -> drawCompassRing(canvas, w, h, side, fgColor, weather, flowDegrees)
+            WindStyle.COMET -> drawCometRing(canvas, w, h, side, fgColor, weather, flowDegrees)
+            WindStyle.DIAL -> drawCompassBezel(canvas, w, h, side, fgColor, weather, flowDegrees)
         }
     }
 
@@ -1269,6 +1320,7 @@ private class WindSpeedView(
             isAod -> WhatWidgetCardView.dimColor(fgColor, 0.45f)
             ringColorMode == WindRingColorMode.WIND_LEVEL ->
                 if (weather != null) colorForWindKmh(weather.windSpeedKmh.toFloat().coerceAtLeast(0f)) else fgColor
+
             ringColorMode == WindRingColorMode.CUSTOM -> ringCustomColor
             else -> RING_ORANGE
         }
@@ -1820,10 +1872,12 @@ private class SunPathView(
                     val span = (sunriseMs - startOfDayMs).coerceAtLeast(MIN_MS).toFloat()
                     0.25f * ((nowMs - startOfDayMs).toFloat() / span).coerceIn(0f, 1f)
                 }
+
                 nowMs <= sunsetMs -> {
                     val span = (sunsetMs - sunriseMs).coerceAtLeast(MIN_MS).toFloat()
                     0.25f + 0.50f * ((nowMs - sunriseMs).toFloat() / span).coerceIn(0f, 1f)
                 }
+
                 else -> {
                     val endOfDayMs = startOfDayMs + DAY_MS
                     val span = (endOfDayMs - sunsetMs).coerceAtLeast(MIN_MS).toFloat()
@@ -1844,8 +1898,8 @@ private class SunPathView(
     private fun alignTimeOfDay(epochMs: Long, startOfDayMs: Long): Long {
         val c = Calendar.getInstance().apply { timeInMillis = epochMs }
         val offsetMs = c.get(Calendar.HOUR_OF_DAY) * HOUR_MS +
-            c.get(Calendar.MINUTE) * MIN_MS +
-            c.get(Calendar.SECOND) * 1000L
+                c.get(Calendar.MINUTE) * MIN_MS +
+                c.get(Calendar.SECOND) * 1000L
         return startOfDayMs + offsetMs
     }
 
@@ -1991,7 +2045,7 @@ private class SunMapView(
 
     private fun updateBreatheAnimation() {
         val shouldRun = !isAod && showLocationDot && isAttachedToWindow &&
-            windowVisibility == VISIBLE && visibility == VISIBLE
+                windowVisibility == VISIBLE && visibility == VISIBLE
         if (shouldRun) {
             val anim = breatheAnimator
             if (anim == null) {
@@ -2041,8 +2095,8 @@ private class SunMapView(
         val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = nowMs }
         val dayOfYear = utcCal.get(Calendar.DAY_OF_YEAR).toDouble()
         val utcHours = utcCal.get(Calendar.HOUR_OF_DAY) +
-            utcCal.get(Calendar.MINUTE) / 60.0 +
-            utcCal.get(Calendar.SECOND) / 3600.0
+                utcCal.get(Calendar.MINUTE) / 60.0 +
+                utcCal.get(Calendar.SECOND) / 3600.0
 
         // Solar declination (radians) and subsolar longitude (degrees in [-180, 180]).
         val declDeg = -23.44 * cos(2.0 * PI * (dayOfYear + 10.0) / 365.24)
@@ -2060,7 +2114,7 @@ private class SunMapView(
         }
 
         val userSinAlt = sin(Math.toRadians(userLat)) * sin(declRad) +
-            cos(Math.toRadians(userLat)) * cos(declRad) * cos(Math.toRadians(userLon - sunLon))
+                cos(Math.toRadians(userLat)) * cos(declRad) * cos(Math.toRadians(userLon - sunLon))
         val isDark = when (themeMode) {
             SunMapThemeMode.AUTO -> userSinAlt < 0.0
             SunMapThemeMode.LIGHT -> false
@@ -2286,7 +2340,28 @@ private class SunMapView(
                 -115f, 76f, -100f, 79f, -84f, 82f, -68f, 82f, -69f, 78f, -78f, 75f, -95f, 75f, -112f, 75f,
             ),
             // Greenland
-            floatArrayOf(-44f, 60f, -52f, 65f, -55f, 72f, -68f, 77f, -60f, 82f, -35f, 83f, -18f, 81f, -19f, 74f, -24f, 70f, -38f, 65f),
+            floatArrayOf(
+                -44f,
+                60f,
+                -52f,
+                65f,
+                -55f,
+                72f,
+                -68f,
+                77f,
+                -60f,
+                82f,
+                -35f,
+                83f,
+                -18f,
+                81f,
+                -19f,
+                74f,
+                -24f,
+                70f,
+                -38f,
+                65f
+            ),
             // Svalbard & Novaya Zemlya (northern Eurasian Arctic balance)
             floatArrayOf(11f, 77f, 16f, 80f, 26f, 80f, 24f, 77f, 15f, 76f),
             floatArrayOf(53f, 71f, 56f, 75f, 66f, 77f, 68f, 75f, 58f, 71f),
@@ -2324,7 +2399,26 @@ private class SunMapView(
             // Madagascar
             floatArrayOf(49f, -12f, 50f, -16f, 47f, -25f, 44f, -25f, 44f, -18f, 48f, -13f),
             // Japan
-            floatArrayOf(130f, 31f, 132f, 34f, 137f, 35f, 141f, 38f, 145f, 44f, 141f, 45f, 139f, 39f, 135f, 35f, 130f, 33f),
+            floatArrayOf(
+                130f,
+                31f,
+                132f,
+                34f,
+                137f,
+                35f,
+                141f,
+                38f,
+                145f,
+                44f,
+                141f,
+                45f,
+                139f,
+                39f,
+                135f,
+                35f,
+                130f,
+                33f
+            ),
             // Philippines
             floatArrayOf(120f, 18f, 123f, 14f, 126f, 7f, 122f, 7f, 120f, 14f),
             // Sumatra
@@ -2468,7 +2562,7 @@ private class YearProgressView(
         val resolvedTrack = applyAod(
             trackColor ?: WhatWidgetCardView.dimColor(fillColor ?: baseFg, if (isAod) 0.16f else 0.24f),
         )
-
+        //change padding based on CardShape
         val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
         val left = padX
         val right = w - padX
@@ -2479,7 +2573,7 @@ private class YearProgressView(
             ProgressSubtitleMode.OFF -> false
             ProgressSubtitleMode.ELAPSED,
             ProgressSubtitleMode.REMAINING,
-            -> true
+                -> true
         }
 
         // Header row: title (left) + readout (right).
@@ -2518,6 +2612,7 @@ private class YearProgressView(
                 fill = resolvedFill,
                 track = resolvedTrack,
             )
+
             YearProgressStyle.VERTICAL_TICKS -> drawVerticalTicks(
                 canvas = canvas,
                 left = left,
@@ -2528,6 +2623,7 @@ private class YearProgressView(
                 fill = resolvedFill,
                 track = resolvedTrack,
             )
+
             YearProgressStyle.PROGRESS_BAR -> drawProgressBar(
                 canvas = canvas,
                 left = left,
@@ -2679,6 +2775,7 @@ private class YearProgressView(
                 unitPlural = "days"
                 fraction = ((day - 1 + hourFrac) / total.toFloat()).coerceIn(0f, 1f)
             }
+
             ProgressSpan.MONTH -> {
                 val day = cal.get(Calendar.DAY_OF_MONTH)
                 val total = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
@@ -2689,6 +2786,7 @@ private class YearProgressView(
                 unitPlural = "days"
                 fraction = ((day - 1 + hourFrac) / total.toFloat()).coerceIn(0f, 1f)
             }
+
             ProgressSpan.WEEK -> {
                 val dow = cal.get(Calendar.DAY_OF_WEEK) // 1..7
                 val first = cal.firstDayOfWeek
@@ -2700,6 +2798,7 @@ private class YearProgressView(
                 unitPlural = "days"
                 fraction = ((dayIdx - 1 + hourFrac) / 7f).coerceIn(0f, 1f)
             }
+
             ProgressSpan.DAY -> {
                 val hour = cal.get(Calendar.HOUR_OF_DAY)
                 elapsedUnits = hour
@@ -2719,18 +2818,21 @@ private class YearProgressView(
         val title = when (resolvedTitleMode) {
             YearTitleMode.AUTO,
             YearTitleMode.SHORT,
-            -> span.label
+                -> span.label
+
             YearTitleMode.THIS_PERIOD -> when (span) {
                 ProgressSpan.YEAR -> "This year"
                 ProgressSpan.MONTH -> "This month"
                 ProgressSpan.WEEK -> "This week"
                 ProgressSpan.DAY -> "Today"
             }
+
             YearTitleMode.SPECIFIC -> when (span) {
                 ProgressSpan.YEAR -> cal.get(Calendar.YEAR).toString()
                 ProgressSpan.MONTH -> cal.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.getDefault()) ?: "Month"
                 ProgressSpan.WEEK -> "Week ${cal.get(Calendar.WEEK_OF_YEAR)}"
-                ProgressSpan.DAY -> cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale.getDefault()) ?: "Today"
+                ProgressSpan.DAY -> cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale.getDefault())
+                    ?: "Today"
             }
         }
 
@@ -2745,7 +2847,8 @@ private class YearProgressView(
             ProgressSubtitleMode.OFF -> ""
             ProgressSubtitleMode.AUTO,
             ProgressSubtitleMode.ELAPSED,
-            -> "$elapsedUnits/$totalUnits $unitPlural"
+                -> "$elapsedUnits/$totalUnits $unitPlural"
+
             ProgressSubtitleMode.REMAINING -> "$remainingUnits $unitPlural left"
         }
 

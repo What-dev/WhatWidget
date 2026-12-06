@@ -51,14 +51,8 @@ enum class WidgetKind(
     /** 1x1 iOS complication-style open-gauge temperature widget ("WHW\x47"). */
     TEMPERATURE(0x57485747, "temperature", WhatWidgetSpec.SIZE_1X1, "Temperature", "1×1"),
 
-    /** 1x1 full circular orange gauge with centered speed & overhanging white heading dot ("WHW\x49"). */
-    WIND_RING(0x57485749, "wind_ring", WhatWidgetSpec.SIZE_1X1, "Wind Ring", "1×1"),
-
-    /** 1x1 tapered speed-colored comet tailwind ring with overhanging white heading dot ("WHW\x4A"). */
-    WIND_COMET(0x5748574A, "wind_comet", WhatWidgetSpec.SIZE_1X1, "Wind Comet", "1×1"),
-
-    /** 1x1 watch-bezel wind dial whose ticks fade to transparent by 130° ("WHW\x4B"). */
-    WIND_BEZEL(0x5748574B, "wind_bezel", WhatWidgetSpec.SIZE_1X1, "Wind Dial", "1×1"),
+    /** 1x1 Wind Speed & Direction complication with Ring, Comet, and Dial styles ("WHW\x49"). */
+    WIND(0x57485749, "wind", WhatWidgetSpec.SIZE_1X1, "Wind", "1×1"),
 
     /** 1x1 sunrise/sunset solar-path wave complication ("WHW\x4C"). */
     SUN_PATH(0x5748574C, "sun_path", WhatWidgetSpec.SIZE_1X1, "Sun Path", "1×1"),
@@ -74,9 +68,7 @@ enum class WidgetKind(
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
-                this == WIND_RING ||
-                this == WIND_COMET ||
-                this == WIND_BEZEL ||
+                this == WIND ||
                 this == SUN_PATH ||
                 this == SUN_MAP
 
@@ -231,6 +223,16 @@ enum class YearProgressStyle(val key: String, val label: String) {
     }
 }
 
+enum class WindStyle(val key: String, val label: String) {
+    RING("ring", "Ring"),
+    COMET("comet", "Comet"),
+    DIAL("dial", "Dial");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: RING
+    }
+}
+
 enum class ProgressSpan(val key: String, val label: String) {
     YEAR("year", "Year"),
     MONTH("month", "Month"),
@@ -341,6 +343,7 @@ data class WhatWidgetSettings(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val temperatureShowDegree: Boolean = true,
     val temperatureGaugeColor: GaugeColorMode = GaugeColorMode.DEFAULT,
+    val windStyle: WindStyle = WindStyle.RING,
     val windUnit: WindSpeedUnit = WindSpeedUnit.KMH,
     val windArrowColor: GaugeColorMode = GaugeColorMode.DEFAULT,
     val windRingColorMode: WindRingColorMode = WindRingColorMode.ORANGE,
@@ -391,6 +394,7 @@ data class WhatWidgetSettings(
         editor.putString(KEY_TEMP_UNIT, temperatureUnit.key)
         editor.putBoolean(KEY_TEMP_SHOW_DEGREE, temperatureShowDegree)
         editor.putString(KEY_TEMP_GAUGE_COLOR, temperatureGaugeColor.key)
+        editor.putString(KEY_WIND_STYLE, windStyle.key)
         editor.putString(KEY_WIND_UNIT, windUnit.key)
         editor.putString(KEY_WIND_ARROW_COLOR, windArrowColor.key)
         editor.putString(KEY_WIND_RING_COLOR_MODE, windRingColorMode.key)
@@ -442,6 +446,7 @@ data class WhatWidgetSettings(
         const val KEY_TEMP_UNIT = "temperature_unit"
         const val KEY_TEMP_SHOW_DEGREE = "temperature_show_degree"
         const val KEY_TEMP_GAUGE_COLOR = "temperature_gauge_color"
+        const val KEY_WIND_STYLE = "wind_style"
         const val KEY_WIND_UNIT = "wind_unit"
         const val KEY_WIND_ARROW_COLOR = "wind_arrow_color"
         const val KEY_WIND_RING_COLOR_MODE = "wind_ring_color_mode"
@@ -517,6 +522,7 @@ data class WhatWidgetSettings(
                     temperatureUnit = TemperatureUnit.of(prefs.getString(KEY_TEMP_UNIT, null)),
                     temperatureShowDegree = prefs.getBoolean(KEY_TEMP_SHOW_DEGREE, true),
                     temperatureGaugeColor = GaugeColorMode.of(prefs.getString(KEY_TEMP_GAUGE_COLOR, null)),
+                    windStyle = WindStyle.of(prefs.getString(KEY_WIND_STYLE, null)),
                     windUnit = WindSpeedUnit.of(prefs.getString(KEY_WIND_UNIT, null)),
                     windArrowColor = GaugeColorMode.of(prefs.getString(KEY_WIND_ARROW_COLOR, null)),
                     windRingColorMode = WindRingColorMode.of(prefs.getString(KEY_WIND_RING_COLOR_MODE, null)),

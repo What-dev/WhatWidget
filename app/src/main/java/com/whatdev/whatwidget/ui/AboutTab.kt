@@ -19,6 +19,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,13 +35,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.whatdev.whatwidget.R
+import com.whatdev.whatwidget.UpdateManager
 import com.whatdev.whatwidget.UpdateState
 import com.whatdev.whatwidget.WhatWidgetSpec
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.window.WindowDialog
 
 @Composable
 internal fun AboutTab(
@@ -44,9 +53,20 @@ internal fun AboutTab(
     bottomInset: Dp,
     updateState: UpdateState,
     onCheckForUpdates: () -> Unit,
+    onSwitchBuildVariant: (Boolean) -> Unit,
     onStartUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
+    val isDebugBuild = remember(context) { UpdateManager.isDebugBuild(context) }
+    var debugToggleChecked by remember { mutableStateOf(isDebugBuild) }
+    var pendingSwitchToDebug by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(updateState) {
+        if (pendingSwitchToDebug == null && (updateState is UpdateState.Error || updateState is UpdateState.UpToDate)) {
+            debugToggleChecked = isDebugBuild
+        }
+    }
+
     fun openUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -235,6 +255,26 @@ internal fun AboutTab(
                         }
                     }
                 }
+                HorizontalDivider()
+                SettingSwitchRow(
+                    title = "Debug build",
+                    subtitle = if (isDebugBuild) {
+                        "Currently running Debug · toggle off to switch to Release"
+                    } else {
+                        "Currently running Release · toggle on to switch to Debug"
+                    },
+                    checked = debugToggleChecked,
+                    enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading,
+                    colors = colors,
+                    onCheckedChange = { targetDebug ->
+                        if (targetDebug != isDebugBuild) {
+                            debugToggleChecked = targetDebug
+                            pendingSwitchToDebug = targetDebug
+                        } else {
+                            debugToggleChecked = isDebugBuild
+                        }
+                    },
+                )
             }
         }
 
@@ -288,6 +328,36 @@ internal fun AboutTab(
                     onClick = null,
                 )
             }
+        }
+    }
+
+    pendingSwitchToDebug?.let { targetDebug ->
+        val targetLabel = if (targetDebug) "Debug" else "Release"
+        val currentLabel = if (isDebugBuild) "Debug" else "Release"
+        val detail = if (targetDebug) {
+            "Debug builds are unminified and include extra logging for testing."
+        } else {
+            "Release builds are smaller, minified, and intended for everyday use."
+        }
+        WindowDialog(
+            show = true,
+            title = "Switch to $targetLabel Build?",
+            summary = "Are you sure? This will download and install the latest $targetLabel APK from GitHub Releases, replacing your current $currentLabel build. $detail",
+            onDismissRequest = {
+                pendingSwitchToDebug = null
+                debugToggleChecked = isDebugBuild
+            },
+        ) {
+            DialogButtonBar(
+                negative = DialogButtonBarAction("No") {
+                    pendingSwitchToDebug = null
+                    debugToggleChecked = isDebugBuild
+                },
+                positive = DialogButtonBarAction("Yes") {
+                    pendingSwitchToDebug = null
+                    onSwitchBuildVariant(targetDebug)
+                },
+            )
         }
     }
 }

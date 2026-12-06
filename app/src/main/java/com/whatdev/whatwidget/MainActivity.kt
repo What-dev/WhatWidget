@@ -176,6 +176,14 @@ class MainActivity : ComponentActivity() {
                         activeRelease?.let { bannerDismissedTag = it.tagName }
                     },
                     onCheckForUpdates = { runUpdateCheck(manual = true) },
+                    onSwitchBuildVariant = { wantDebug ->
+                        UpdateManager.fetchAndDownloadVariant(
+                            context = this@MainActivity,
+                            wantDebug = wantDebug,
+                            onState = { updateState = it },
+                            onReady = { apkFile -> installApkFile(apkFile) },
+                        )
+                    },
                     onStartUpdate = {
                         when (val current = updateState) {
                             is UpdateState.Available -> {

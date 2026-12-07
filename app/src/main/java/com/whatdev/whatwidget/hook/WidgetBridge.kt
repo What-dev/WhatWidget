@@ -89,6 +89,7 @@ internal class WidgetBridge(
     private val weatherObserver: WeatherObserver by lazy { WeatherObserver(hostContext, module) }
 
     private var material: CardMaterial? = null
+    private var containerResizeHook: ContainerResizeHook? = null
     private val hooks = mutableListOf<HookHandle>()
     private val shapeHosts = WeakHashMap<View, Unit>()
     private var instantCardClass: Class<*>? = null
@@ -103,9 +104,17 @@ internal class WidgetBridge(
             hookRenderer()
             hookColorChanges()
             hookShapeOutlinesOptional()
+            containerResizeHook = runCatching {
+                ContainerResizeHook(module, pluginContext.classLoader, host, hostContext, preferences)
+                    .also { it.install() }
+            }.onFailure {
+                module.log(Log.WARN, TAG, "Container resize hook unavailable in $host", it)
+            }.getOrNull()
         } catch (failure: Throwable) {
             hooks.forEach { it.unhook() }
             hooks.clear()
+            containerResizeHook?.close()
+            containerResizeHook = null
             material?.close()
             torchController?.close()
             weatherObserver.close()

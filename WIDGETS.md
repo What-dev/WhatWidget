@@ -1,4 +1,4 @@
-# WhatWidget — Widgets Guide
+# WhatWidget — Widgets List
 
 ← [Back to README](README.md)
 
@@ -22,5 +22,7 @@ All widgets are rendered natively in ColorOS 17's lock screen pipeline with **St
 
 ## Utility & Test
 
+- **Wallet (1×1)**: Quick-launch shortcut that prompts fingerprint/PIN unlock and opens Google Wallet—supports **Monochrome** and **Multicolor** icon styles (with custom icon color override).
+- **Year Progress (2×1)**: Progress complication tracking the **Year**, **Month**, **Week**, or **Day** across three styles (**Dot Matrix**, **Vertical Ticks**, and **Progress Bar**), with configurable title format, metric (percent, elapsed, or remaining), subtitle, and custom fill/track colors. Tap on lock screen to unlock and open Calendar.
 - **Flashlight (1×1)**: Tap directly on the lock screen to toggle the rear LED flashlight without unlocking—supports System brightness or multi-step Cycle brightness with an optional 3-second quick-off toggle.
 - **Custom Text (2×1)**: Customizable glass text card on your lock screen.

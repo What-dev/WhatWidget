@@ -276,6 +276,28 @@ enum class ProgressSubtitleMode(val key: String, val label: String) {
     }
 }
 
+/** ColorOS 17 lock screen clock layouts (`com.oplus.keyguard.config.ClockStyle`). */
+enum class LockScreenClockStyle(
+    val colorOsName: String,
+    val label: String,
+    val defaultRows: Int,
+    val defaultCols: Int,
+) {
+    ALL_CLOCKS("ALL_CLOCKS", "All Clocks", 2, 2),
+    START_VERTICAL("START_VERTICAL_SINGLE_CLOCK", "Vertical Left", 2, 2),
+    CENTER_HORIZONTAL("CENTER_HORIZONTAL_SINGLE_CLOCK", "Horizontal Center", 1, 4),
+    START_HORIZONTAL("START_HORIZONTAL_SINGLE_CLOCK", "Horizontal Left", 2, 4),
+    END_HORIZONTAL("END_HORIZONTAL_SINGLE_CLOCK", "Horizontal Right", 1, 4),
+    CENTER_VERTICAL("CENTER_VERTICAL_SINGLE_CLOCK", "Vertical Center", 2, 2),
+    END_VERTICAL("END_VERTICAL_SINGLE_CLOCK", "Vertical Right", 2, 2),
+    HORIZONTAL_DUAL("HORIZONTAL_DUAL_CLOCK", "Dual Horizontal", 1, 4),
+    VERTICAL_DUAL("VERTICAL_DUAL_CLOCK", "Dual Vertical", 2, 2);
+}
+
+data class GridSize(val rows: Int, val cols: Int) {
+    fun label(): String = "${rows}×${cols}"
+}
+
 data class WeatherSnapshot(
     val currentC: Int,
     val lowC: Int,
@@ -374,6 +396,8 @@ data class WhatWidgetSettings(
     val yearCustomTextColor: Boolean = false,
     val yearTextColor: Int = Color.WHITE,
     val lockScreenLongPressMenu: Boolean = true,
+    val containerSizes: Map<String, GridSize> = emptyMap(),
+    val containerSizesUpdatedAt: Long = 0L,
 ) {
     fun hasOverride(kind: WidgetKind): Boolean = kind in overrides
 
@@ -425,6 +449,8 @@ data class WhatWidgetSettings(
         editor.putBoolean(KEY_YEAR_CUSTOM_TEXT, yearCustomTextColor)
         editor.putInt(KEY_YEAR_TEXT_COLOR, yearTextColor)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
+        editor.putString(KEY_CONTAINER_SIZES, encodeContainerSizes(containerSizes))
+        editor.putLong(KEY_CONTAINER_SIZES_TS, containerSizesUpdatedAt)
         editor.putString(KEY_OTHER_WIDGETS_MODE, otherWidgetsMode.key)
         editor.putBoolean(KEY_OTHER_WIDGETS_OVERRIDE, otherWidgetsMode == OtherWidgetsMode.CUSTOM)
         otherWidgetsAppearance?.writeTo(editor, OTHER_WIDGETS_PREFIX)
@@ -477,6 +503,8 @@ data class WhatWidgetSettings(
         const val KEY_YEAR_CUSTOM_TEXT = "year_progress_custom_text"
         const val KEY_YEAR_TEXT_COLOR = "year_progress_text_color"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
+        const val KEY_CONTAINER_SIZES = "widget_container_sizes"
+        const val KEY_CONTAINER_SIZES_TS = "widget_container_sizes_ts"
         const val DEFAULT_YEAR_TRACK = 0x38FFFFFF
         const val OTHER_WIDGETS_PREFIX = "other_widgets_"
         const val KEY_OTHER_WIDGETS_MODE = "${OTHER_WIDGETS_PREFIX}mode"
@@ -484,6 +512,31 @@ data class WhatWidgetSettings(
         const val DEFAULT_WIND_RING_ORANGE = 0xFFFF9500.toInt()
         const val DEFAULT_TEXT = "WhatWidget"
         const val TEXT_LIMIT = 80
+        const val MIN_GRID_ROWS = 1
+        const val MAX_GRID_ROWS = 6
+        const val MIN_GRID_COLS = 1
+        const val MAX_GRID_COLS = 6
+
+        fun encodeContainerSizes(sizes: Map<String, GridSize>): String =
+            sizes.entries.joinToString(";") { (style, size) -> "$style=${size.rows}x${size.cols}" }
+
+        fun decodeContainerSizes(raw: String?): Map<String, GridSize> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            val result = LinkedHashMap<String, GridSize>()
+            for (entry in raw.split(';')) {
+                val eq = entry.indexOf('=')
+                if (eq <= 0) continue
+                val style = entry.substring(0, eq).trim()
+                val dims = entry.substring(eq + 1).trim().split('x')
+                if (dims.size != 2) continue
+                val r = dims[0].toIntOrNull() ?: continue
+                val c = dims[1].toIntOrNull() ?: continue
+                if (r in MIN_GRID_ROWS..MAX_GRID_ROWS && c in MIN_GRID_COLS..MAX_GRID_COLS) {
+                    result[style] = GridSize(r, c)
+                }
+            }
+            return result
+        }
 
         fun read(prefs: SharedPreferences?): WhatWidgetSettings {
             if (prefs == null) return WhatWidgetSettings()
@@ -553,6 +606,8 @@ data class WhatWidgetSettings(
                     yearCustomTextColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TEXT, false),
                     yearTextColor = prefs.getInt(KEY_YEAR_TEXT_COLOR, Color.WHITE),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
+                    containerSizes = decodeContainerSizes(prefs.getString(KEY_CONTAINER_SIZES, null)),
+                    containerSizesUpdatedAt = prefs.getLong(KEY_CONTAINER_SIZES_TS, 0L),
                 )
             }.getOrDefault(WhatWidgetSettings())
         }

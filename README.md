@@ -4,9 +4,7 @@ Custom lock screen widgets and lock screen enhancements for **ColorOS 17** (Andr
 
 ## Widgets
 
-WhatWidget includes 8 custom lock screen widgets (**Temperature**, **Sun Path**, **Sun Map**, **Wind Ring**, **Wind Comet**, **Wind Dial**, **Flashlight**, and **Custom Text**).
-
-👉 **[View full Widgets Guide →](WIDGETS.md)**
+WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, time progress, and quick utilities. **[View full Widgets List →](WIDGETS.md)**
 
 ## Additional Features
 

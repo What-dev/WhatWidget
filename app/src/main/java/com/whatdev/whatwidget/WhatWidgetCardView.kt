@@ -2564,9 +2564,8 @@ private class YearProgressView(
         )
         //change padding based on CardShape
         val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
-        val left = padX
         val right = w - padX
-        if (right <= left) return
+        if (right <= padX) return
 
         val showSubtitle = when (subtitleMode) {
             ProgressSubtitleMode.AUTO -> style == YearProgressStyle.PROGRESS_BAR
@@ -2582,7 +2581,7 @@ private class YearProgressView(
         val titleFm = titlePaint.fontMetrics
         val headerTop = h * if (showSubtitle) 0.13f else 0.15f
         val titleBaseline = headerTop - titleFm.ascent
-        canvas.drawText(data.title, left, titleBaseline, titlePaint)
+        canvas.drawText(data.title, padX, titleBaseline, titlePaint)
 
         metricPaint.textSize = h * 0.170f
         metricPaint.color = if (style == YearProgressStyle.VERTICAL_TICKS) {
@@ -2598,13 +2597,13 @@ private class YearProgressView(
             subtitlePaint.color = WhatWidgetCardView.dimColor(resolvedText, 0.68f)
             val subFm = subtitlePaint.fontMetrics
             val subBaseline = titleBaseline + titleFm.descent + h * 0.03f - subFm.ascent
-            canvas.drawText(data.subtitleText, left, subBaseline, subtitlePaint)
+            canvas.drawText(data.subtitleText, padX, subBaseline, subtitlePaint)
         }
 
         when (style) {
             YearProgressStyle.DOT_MATRIX -> drawDotMatrix(
                 canvas = canvas,
-                left = left,
+                left = padX,
                 right = right,
                 top = h * if (showSubtitle) 0.54f else 0.46f,
                 bottom = h * 0.85f,
@@ -2615,7 +2614,7 @@ private class YearProgressView(
 
             YearProgressStyle.VERTICAL_TICKS -> drawVerticalTicks(
                 canvas = canvas,
-                left = left,
+                left = padX,
                 right = right,
                 top = h * if (showSubtitle) 0.56f else 0.49f,
                 bottom = h * 0.85f,
@@ -2626,7 +2625,7 @@ private class YearProgressView(
 
             YearProgressStyle.PROGRESS_BAR -> drawProgressBar(
                 canvas = canvas,
-                left = left,
+                left = padX,
                 right = right,
                 centerY = h * if (showSubtitle) 0.75f else 0.67f,
                 barHeight = h * 0.165f,

@@ -1,5 +1,8 @@
 package com.whatdev.whatwidget.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,10 +21,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.whatdev.whatwidget.GridSize
+import com.whatdev.whatwidget.LockScreenClockStyle
 import com.whatdev.whatwidget.RootShell
 import com.whatdev.whatwidget.WhatWidgetSettings
 import com.whatdev.whatwidget.WhatWidgetSpec
@@ -29,6 +37,7 @@ import io.github.libxposed.service.XposedService
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
+import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
@@ -89,6 +98,13 @@ internal fun GeneralTab(
                 )
             }
         }
+
+        SectionLabel("Lock Screen Widget Box")
+        WidgetBoxSizeCard(
+            settings = settings,
+            colors = colors,
+            onUpdateSettings = onUpdateSettings,
+        )
 
         SectionLabel("System & Maintenance")
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -193,6 +209,169 @@ internal fun GeneralTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("OK")
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetBoxSizeCard(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    val styles = LockScreenClockStyle.entries
+    var selectedStyle by remember { mutableStateOf(LockScreenClockStyle.START_VERTICAL) }
+    val customSize = settings.containerSizes[selectedStyle.colorOsName]
+    val effectiveRows = customSize?.rows ?: selectedStyle.defaultRows
+    val effectiveCols = customSize?.cols ?: selectedStyle.defaultCols
+    val rowOptions = (WhatWidgetSettings.MIN_GRID_ROWS..WhatWidgetSettings.MAX_GRID_ROWS).toList()
+    val colOptions = (WhatWidgetSettings.MIN_GRID_COLS..WhatWidgetSettings.MAX_GRID_COLS).toList()
+
+    fun updateSize(rows: Int, cols: Int) {
+        val updated = settings.containerSizes.toMutableMap()
+        updated[selectedStyle.colorOsName] = GridSize(rows, cols)
+        onUpdateSettings(
+            settings.copy(
+                containerSizes = updated,
+                containerSizesUpdatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Manually set the widget grid size per lock screen clock layout (anchored to the right side).",
+                fontSize = 13.sp,
+                color = colors.secondary,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (style in styles) {
+                    val isSelected = style == selectedStyle
+                    val override = settings.containerSizes[style.colorOsName]
+                    val chipBg = when {
+                        isSelected -> colors.accent
+                        colors.dark -> Color(0xFF2A2A2A)
+                        else -> Color(0xFFECEEEF)
+                    }
+                    val chipText = when {
+                        isSelected -> Color.White
+                        else -> colors.primary
+                    }
+                    val label = if (override != null) "${style.label} · ${override.label()}" else style.label
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(chipBg)
+                            .clickable { selectedStyle = style }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected || override != null) FontWeight.Medium else FontWeight.Normal,
+                            color = chipText,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Rows (${effectiveRows})",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+            )
+            SegmentButton(
+                items = rowOptions.map { it.toString() },
+                selectedIndex = (effectiveRows - WhatWidgetSettings.MIN_GRID_ROWS).coerceIn(0, rowOptions.lastIndex),
+                onSelectedIndexChange = { idx -> updateSize(rowOptions[idx], effectiveCols) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text(
+                text = "Columns (${effectiveCols})",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+            )
+            SegmentButton(
+                items = colOptions.map { it.toString() },
+                selectedIndex = (effectiveCols - WhatWidgetSettings.MIN_GRID_COLS).coerceIn(0, colOptions.lastIndex),
+                onSelectedIndexChange = { idx -> updateSize(effectiveRows, colOptions[idx]) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (customSize != null) {
+                            "${selectedStyle.label}: ${customSize.label()} (custom)"
+                        } else {
+                            "${selectedStyle.label}: ${selectedStyle.defaultRows}×${selectedStyle.defaultCols} (default)"
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (customSize != null) colors.accent else colors.secondary,
+                    )
+                    if (settings.containerSizes.isNotEmpty()) {
+                        Text(
+                            text = "${settings.containerSizes.size} clock layout(s) customized",
+                            fontSize = 12.sp,
+                            color = colors.secondary,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (customSize != null) {
+                        Button(
+                            onClick = {
+                                val updated = settings.containerSizes.toMutableMap()
+                                updated.remove(selectedStyle.colorOsName)
+                                onUpdateSettings(
+                                    settings.copy(
+                                        containerSizes = updated,
+                                        containerSizesUpdatedAt = System.currentTimeMillis(),
+                                    ),
+                                )
+                            },
+                        ) {
+                            Text("Default", fontSize = 12.sp)
+                        }
+                    }
+                    if (settings.containerSizes.size > 1) {
+                        Button(
+                            onClick = {
+                                onUpdateSettings(
+                                    settings.copy(
+                                        containerSizes = emptyMap(),
+                                        containerSizesUpdatedAt = System.currentTimeMillis(),
+                                    ),
+                                )
+                            },
+                        ) {
+                            Text("Reset All", fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
     }

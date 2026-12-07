@@ -63,7 +63,7 @@ internal class ContainerResizeHook(
     private val morphologyClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.data.WidgetsMorphology")
     private val intentClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.viewmodel.IUiIntent")
     private val morphologyIntentClass =
-        type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.viewmodel.IUiIntent\$WidgetsMorphologyChangeIntent")
+        type($$"$${WhatWidgetSpec.WIDGET_PLUGIN}.container.viewmodel.IUiIntent$WidgetsMorphologyChangeIntent")
     private val editBoxClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.cardcenter.view.EditBoxView")
     private val outsideTouchClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.cardcenter.touch.OutSideTouchHandler")
     private val cellCalcClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.WidgetCellSizeCalculator")

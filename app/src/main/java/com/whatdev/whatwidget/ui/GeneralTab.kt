@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.whatdev.whatwidget.GridSize
 import com.whatdev.whatwidget.LockScreenClockStyle
-import com.whatdev.whatwidget.RootShell
 import com.whatdev.whatwidget.WhatWidgetSettings
 import com.whatdev.whatwidget.WhatWidgetSpec
 import com.whatdev.whatwidget.WidgetAppearance
@@ -39,9 +38,6 @@ import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.layout.DialogButtonBar
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
-import io.github.suqi8.coui.kmp.window.WindowDialog
 
 @Composable
 internal fun GeneralTab(
@@ -54,9 +50,6 @@ internal fun GeneralTab(
     onRequestScope: () -> Unit,
     onToast: (String) -> Unit,
 ) {
-    var confirmRestart by remember { mutableStateOf(false) }
-    var showRootRequired by remember { mutableStateOf(false) }
-    var restarting by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -127,32 +120,6 @@ internal fun GeneralTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "Restart System UI",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.primary,
-                        )
-                        Text(
-                            "Reload lock screen hooks immediately (requires root access)",
-                            fontSize = 12.sp,
-                            color = colors.secondary,
-                        )
-                    }
-                    Button(
-                        enabled = !restarting,
-                        onClick = { confirmRestart = true },
-                    ) {
-                        Text(if (restarting) "Restarting…" else "Restart", fontSize = 13.sp)
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Reset Defaults", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.primary)
                         Text(
                             "Restore Stock ColorOS Glass & default white colors",
@@ -168,47 +135,6 @@ internal fun GeneralTab(
                         Text("Reset", fontSize = 13.sp)
                     }
                 }
-            }
-        }
-    }
-
-    if (confirmRestart) {
-        WindowDialog(
-            show = true,
-            title = "Restart System UI?",
-            summary = "Your screen will briefly blink while System UI reloads. Root access will be requested if WhatWidget doesn't have it yet.",
-            onDismissRequest = { confirmRestart = false },
-        ) {
-            DialogButtonBar(
-                negative = DialogButtonBarAction("Cancel") { confirmRestart = false },
-                positive = DialogButtonBarAction("Restart") {
-                    confirmRestart = false
-                    restarting = true
-                    RootShell.restartSystemUi { result ->
-                        restarting = false
-                        when (result) {
-                            RootShell.Result.SUCCESS -> onToast("System UI restarted")
-                            RootShell.Result.ROOT_DENIED -> showRootRequired = true
-                            RootShell.Result.FAILED -> onToast("Could not restart System UI")
-                        }
-                    }
-                },
-            )
-        }
-    }
-
-    if (showRootRequired) {
-        WindowDialog(
-            show = true,
-            title = "Root Access Required",
-            summary = "WhatWidget needs root permission to restart System UI. Grant superuser access to WhatWidget in KernelSU or Magisk Manager, then try again.",
-            onDismissRequest = { showRootRequired = false },
-        ) {
-            Button(
-                onClick = { showRootRequired = false },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("OK")
             }
         }
     }

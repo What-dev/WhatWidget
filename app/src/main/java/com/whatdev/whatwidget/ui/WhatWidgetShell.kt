@@ -3,17 +3,22 @@ package com.whatdev.whatwidget.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +30,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -37,6 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -45,17 +62,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.whatdev.whatwidget.R
+import com.whatdev.whatwidget.RootShell
 import com.whatdev.whatwidget.UpdateState
 import com.whatdev.whatwidget.WhatWidgetSettings
 import io.github.libxposed.service.XposedService
+import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
+import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.window.WindowDialog
 
 internal enum class AppTab(val label: String, val iconRes: Int) {
     GENERAL("General", R.drawable.ic_tab_general),
@@ -83,12 +106,21 @@ internal fun WhatWidgetShell(
 ) {
     var selected by rememberSaveable { mutableStateOf(AppTab.GENERAL) }
     var dockSpace by remember { mutableStateOf(76.dp) }
+    var restartMenuExpanded by remember { mutableStateOf(false) }
+    var confirmRestartSystemUi by remember { mutableStateOf(false) }
+    var showRootRequired by remember { mutableStateOf(false) }
+    var restartingSystemUi by remember { mutableStateOf(false) }
+    var restartingWallpapers by remember { mutableStateOf(false) }
     val tabState = rememberSaveableStateHolder()
     val backdrop = rememberLayerBackdrop()
     val material = rememberCouiBackdrop(backdrop)
     val density = LocalDensity.current
 
-    BackHandler(enabled = selected != AppTab.GENERAL) {
+    BackHandler(enabled = restartMenuExpanded) {
+        restartMenuExpanded = false
+    }
+
+    BackHandler(enabled = !restartMenuExpanded && selected != AppTab.GENERAL) {
         selected = AppTab.GENERAL
     }
 
@@ -226,5 +258,223 @@ internal fun WhatWidgetShell(
                 }
             }
         }
+
+        // Tap-outside scrim when the top-right floating reload menu is expanded.
+        if (restartMenuExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = { restartMenuExpanded = false },
+                    ),
+            )
+        }
+
+        // Floating top-right expandable reload button (Restart System UI & Wallpapers & Style).
+        FloatingRestartMenu(
+            expanded = restartMenuExpanded,
+            restartingSystemUi = restartingSystemUi,
+            restartingWallpapers = restartingWallpapers,
+            colors = colors,
+            onToggle = { restartMenuExpanded = !restartMenuExpanded },
+            onRestartSystemUi = {
+                restartMenuExpanded = false
+                confirmRestartSystemUi = true
+            },
+            onRestartWallpapers = {
+                restartMenuExpanded = false
+                restartingWallpapers = true
+                RootShell.restartWallpapers { result ->
+                    restartingWallpapers = false
+                    when (result) {
+                        RootShell.Result.SUCCESS -> onToast("Wallpapers & Style restarted")
+                        RootShell.Result.ROOT_DENIED -> showRootRequired = true
+                        RootShell.Result.FAILED -> onToast("Could not restart Wallpapers & Style")
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
+                .padding(top = 12.dp, end = 16.dp),
+        )
+    }
+
+    if (confirmRestartSystemUi) {
+        WindowDialog(
+            show = true,
+            title = "Restart System UI?",
+            summary = "Your screen will briefly blink while System UI reloads. Root access will be requested if WhatWidget doesn't have it yet.",
+            onDismissRequest = { confirmRestartSystemUi = false },
+        ) {
+            DialogButtonBar(
+                negative = DialogButtonBarAction("Cancel") { confirmRestartSystemUi = false },
+                positive = DialogButtonBarAction("Restart") {
+                    confirmRestartSystemUi = false
+                    restartingSystemUi = true
+                    RootShell.restartSystemUi { result ->
+                        restartingSystemUi = false
+                        when (result) {
+                            RootShell.Result.SUCCESS -> onToast("System UI restarted")
+                            RootShell.Result.ROOT_DENIED -> showRootRequired = true
+                            RootShell.Result.FAILED -> onToast("Could not restart System UI")
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    if (showRootRequired) {
+        WindowDialog(
+            show = true,
+            title = "Root Access Required",
+            summary = "WhatWidget needs root permission to restart system processes. Grant superuser access to WhatWidget in KernelSU or Magisk Manager, then try again.",
+            onDismissRequest = { showRootRequired = false },
+        ) {
+            Button(
+                onClick = { showRootRequired = false },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("OK")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingRestartMenu(
+    expanded: Boolean,
+    restartingSystemUi: Boolean,
+    restartingWallpapers: Boolean,
+    colors: WhatWidgetColors,
+    onToggle: () -> Unit,
+    onRestartSystemUi: () -> Unit,
+    onRestartWallpapers: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val iconRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "reload icon rotation",
+    )
+    val menuShape = SquircleShape(18.dp)
+    val busy = restartingSystemUi || restartingWallpapers
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(colors.card)
+                .border(1.dp, colors.divider, CircleShape)
+                .clickable(enabled = !busy, onClick = onToggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            ReloadArrowIcon(
+                tint = if (expanded) colors.accent else colors.primary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(iconRotation),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(150)) + expandVertically(tween(200), expandFrom = Alignment.Top),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160), shrinkTowards = Alignment.Top),
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 216.dp)
+                    .shadow(elevation = 10.dp, shape = menuShape, clip = false)
+                    .clip(menuShape)
+                    .background(colors.card)
+                    .border(1.dp, colors.divider, menuShape)
+                    .padding(vertical = 4.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !restartingSystemUi, onClick = onRestartSystemUi)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (restartingSystemUi) "Restarting System UI…" else "Restart System UI",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                    )
+                    Text(
+                        text = "Reload live lock screen hooks",
+                        fontSize = 12.sp,
+                        color = colors.secondary,
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !restartingWallpapers, onClick = onRestartWallpapers)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (restartingWallpapers) "Restarting Wallpapers…" else "Restart Wallpapers & Style",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                    )
+                    Text(
+                        text = "Reload lock screen editor hooks",
+                        fontSize = 12.sp,
+                        color = colors.secondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReloadArrowIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.115f
+        val inset = stroke * 1.4f
+        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        drawArc(
+            color = tint,
+            startAngle = -55f,
+            sweepAngle = 295f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+        // Arrowhead at the top-right end of the clockwise reload arc (-55°).
+        val tipX = size.width * 0.79f
+        val tipY = size.height * 0.27f
+        val wing = size.minDimension * 0.22f
+        val head = Path().apply {
+            moveTo(tipX - wing, tipY - wing * 0.15f)
+            lineTo(tipX, tipY)
+            lineTo(tipX + wing * 0.12f, tipY - wing)
+        }
+        drawPath(
+            path = head,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }

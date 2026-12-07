@@ -12,8 +12,8 @@ android {
         // ColorOS 16/17 lock screen widget pipeline requires Android 16+.
         minSdk = 36
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     buildTypes {

@@ -451,25 +451,30 @@ private fun ReloadArrowIcon(
 ) {
     Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.115f
-        val inset = stroke * 1.4f
-        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        val inset = stroke * 1.6f
+        val diameter = size.minDimension - inset * 2f
+        val radius = diameter * 0.5f
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        // Clockwise arc from bottom-right (45°) around bottom/left/top to top-right (315° / -45°).
         drawArc(
             color = tint,
-            startAngle = -55f,
-            sweepAngle = 295f,
+            startAngle = 45f,
+            sweepAngle = 270f,
             useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
+            topLeft = Offset(cx - radius, cy - radius),
+            size = Size(diameter, diameter),
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
-        // Arrowhead at the top-right end of the clockwise reload arc (-55°).
-        val tipX = size.width * 0.79f
-        val tipY = size.height * 0.27f
-        val wing = size.minDimension * 0.22f
+        // Arrowhead at the clockwise end (-45°, top-right), pointing down-right along the tangent.
+        val diag = radius * 0.7071f
+        val tipX = cx + diag
+        val tipY = cy - diag
+        val wing = size.minDimension * 0.24f
         val head = Path().apply {
-            moveTo(tipX - wing, tipY - wing * 0.15f)
+            moveTo(tipX - wing, tipY)
             lineTo(tipX, tipY)
-            lineTo(tipX + wing * 0.12f, tipY - wing)
+            lineTo(tipX, tipY - wing)
         }
         drawPath(
             path = head,

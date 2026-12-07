@@ -880,9 +880,6 @@ private class TemperatureGaugeView(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val dotHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
@@ -2170,7 +2167,7 @@ private class SunMapView(
             val sunGlowR = sunR * 2.6f
             glowPaint.shader = RadialGradient(
                 sx, sy, sunGlowR,
-                intArrayOf(0xB8FFD44D.toInt(), 0x38FFD44D.toInt(), Color.TRANSPARENT),
+                intArrayOf(0xB8FFD44D.toInt(), 0x38FFD44D, Color.TRANSPARENT),
                 floatArrayOf(0f, 0.45f, 1f),
                 Shader.TileMode.CLAMP,
             )

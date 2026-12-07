@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,7 +51,6 @@ internal class WhatWidgetColors(val dark: Boolean) {
     val secondary = if (dark) Color(0x8AFFFFFF) else Color(0x8A000000)
     val divider = if (dark) Color(0x2BFFFFFF) else Color(0x1A000000)
     val accent = if (dark) Color(0xFF2196F3) else Color(0xFF007AFF)
-    val warningBg = if (dark) Color(0x33FF9800) else Color(0x22FF9800)
     val warningText = if (dark) Color(0xFFFFB74D) else Color(0xFFE65100)
     val okText = if (dark) Color(0xFF66BB6A) else Color(0xFF2E7D32)
 

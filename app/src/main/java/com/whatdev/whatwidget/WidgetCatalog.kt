@@ -40,31 +40,30 @@ enum class WidgetKind(
     val key: String,
     val colorOsSize: Int,
     val label: String,
-    val sizeLabel: String,
 ) {
     /** 1x1 square flashlight toggle ("WHW\x45"). */
-    FLASHLIGHT(0x57485745, "flashlight", WhatWidgetSpec.SIZE_1X1, "Flashlight", "1×1"),
+    FLASHLIGHT(0x57485745, "flashlight", WhatWidgetSpec.SIZE_1X1, "Flashlight"),
 
     /** 2x1 wide custom text card ("WHW\x46"). */
-    TEXT(0x57485746, "text", WhatWidgetSpec.SIZE_2X1, "Text", "2×1"),
+    TEXT(0x57485746, "text", WhatWidgetSpec.SIZE_2X1, "Text"),
 
     /** 1x1 iOS complication-style open-gauge temperature widget ("WHW\x47"). */
-    TEMPERATURE(0x57485747, "temperature", WhatWidgetSpec.SIZE_1X1, "Temperature", "1×1"),
+    TEMPERATURE(0x57485747, "temperature", WhatWidgetSpec.SIZE_1X1, "Temperature"),
 
     /** 1x1 Wind Speed & Direction complication with Ring, Comet, and Dial styles ("WHW\x49"). */
-    WIND(0x57485749, "wind", WhatWidgetSpec.SIZE_1X1, "Wind", "1×1"),
+    WIND(0x57485749, "wind", WhatWidgetSpec.SIZE_1X1, "Wind"),
 
     /** 1x1 sunrise/sunset solar-path wave complication ("WHW\x4C"). */
-    SUN_PATH(0x5748574C, "sun_path", WhatWidgetSpec.SIZE_1X1, "Sun Path", "1×1"),
+    SUN_PATH(0x5748574C, "sun_path", WhatWidgetSpec.SIZE_1X1, "Sun Path"),
 
     /** 2x1 Apple-styled world day/night terminator sun map ("WHW\x4D"). */
-    SUN_MAP(0x5748574D, "sun_map", WhatWidgetSpec.SIZE_2X1, "Sun Map", "2×1"),
+    SUN_MAP(0x5748574D, "sun_map", WhatWidgetSpec.SIZE_2X1, "Sun Map"),
 
     /** 1x1 Google Wallet quick-launch shortcut ("WHW\x4E"). */
-    WALLET(0x5748574E, "wallet", WhatWidgetSpec.SIZE_1X1, "Wallet", "1×1"),
+    WALLET(0x5748574E, "wallet", WhatWidgetSpec.SIZE_1X1, "Wallet"),
 
     /** 2x1 Year / Month / Week / Day progress complication ("WHW\x4F"). */
-    YEAR_PROGRESS(0x5748574F, "year_progress", WhatWidgetSpec.SIZE_2X1, "Year Progress", "2×1");
+    YEAR_PROGRESS(0x5748574F, "year_progress", WhatWidgetSpec.SIZE_2X1, "Year Progress");
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
@@ -76,8 +75,6 @@ enum class WidgetKind(
 
     companion object {
         fun fromType(type: Int): WidgetKind? = entries.firstOrNull { it.type == type }
-
-        fun fromKey(key: String): WidgetKind? = entries.firstOrNull { it.key == key }
     }
 }
 

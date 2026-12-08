@@ -69,6 +69,8 @@ class WhatWidgetCardView(
     private val sunPathView: SunPathView?
     private val sunMapView: SunMapView?
     private val yearProgressView: YearProgressView?
+    private val systemGaugeView: SystemGaugeView?
+    private val batteryTimeView: BatteryTimeView?
     private var state = WhatWidgetSettings.read(preferences)
     private var materialLayer: View? = null
     private var backgroundAttempts = 0
@@ -111,6 +113,8 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 flashlightView = FlashlightGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -126,6 +130,8 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 walletView = WalletGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -141,6 +147,8 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 textView = TextView(context).apply {
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -163,6 +171,8 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 temperatureView = TemperatureGaugeView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -178,6 +188,8 @@ class WhatWidgetCardView(
                 sunPathView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 windView = WindSpeedView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -193,6 +205,8 @@ class WhatWidgetCardView(
                 windView = null
                 sunMapView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 sunPathView = SunPathView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -208,6 +222,8 @@ class WhatWidgetCardView(
                 windView = null
                 sunPathView = null
                 yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 sunMapView = SunMapView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -223,7 +239,50 @@ class WhatWidgetCardView(
                 windView = null
                 sunPathView = null
                 sunMapView = null
+                systemGaugeView = null
+                batteryTimeView = null
                 yearProgressView = YearProgressView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+
+            WidgetKind.CPU,
+            WidgetKind.RAM,
+            WidgetKind.STORAGE,
+                -> {
+                textView = null
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = null
+                batteryTimeView = null
+                systemGaugeView = SystemGaugeView(context, kind, isAod) { pct ->
+                    contentDescription = if (pct != null) "${kind.label} $pct%" else kind.label
+                }.also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+
+            WidgetKind.BATTERY_TIME -> {
+                textView = null
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = BatteryTimeView(context, isAod) { description ->
+                    contentDescription = description
+                }.also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
@@ -260,6 +319,16 @@ class WhatWidgetCardView(
     /** Sets an optional preview timestamp override for the 2×1 Year Progress widget. */
     fun setPreviewTimeMs(epochMs: Long?) {
         yearProgressView?.setPreviewTimeMs(epochMs)
+    }
+
+    /** Sets an optional preview percentage override (`null` = live device metric) for System Info gauges. */
+    fun setPreviewPercent(percent: Int?) {
+        systemGaugeView?.setPreviewPercent(percent)
+    }
+
+    /** Sets an optional preview snapshot override (`null` = live device battery) for Battery Time. */
+    fun setPreviewBattery(snapshot: BatterySnapshot?) {
+        batteryTimeView?.setPreviewBattery(snapshot)
     }
 
     /** Updates the live weather data rendered by the 1×1 Temperature and Wind complications. */
@@ -395,6 +464,37 @@ class WhatWidgetCardView(
             fillColor = if (state.yearCustomFillColor) state.yearFillColor else null,
             trackColor = if (state.yearCustomTrackColor) state.yearTrackColor else null,
             textColor = if (state.yearCustomTextColor) state.yearTextColor else null,
+        )
+        systemGaugeView?.let { view ->
+            when (kind) {
+                WidgetKind.CPU -> view.setStyle(
+                    customForeground = customColor,
+                    showPercent = state.cpuShowPercent,
+                    colorMode = state.cpuGaugeColorMode,
+                    customBarColor = state.cpuGaugeCustomColor,
+                )
+                WidgetKind.RAM -> view.setStyle(
+                    customForeground = customColor,
+                    showPercent = state.ramShowPercent,
+                    colorMode = state.ramGaugeColorMode,
+                    customBarColor = state.ramGaugeCustomColor,
+                )
+                WidgetKind.STORAGE -> view.setStyle(
+                    customForeground = customColor,
+                    showPercent = state.storageShowPercent,
+                    colorMode = state.storageGaugeColorMode,
+                    customBarColor = state.storageGaugeCustomColor,
+                )
+                else -> Unit
+            }
+        }
+        batteryTimeView?.setStyle(
+            shape = appearance.shape,
+            customForeground = customColor,
+            timeFormat = state.batteryTimeFormat,
+            showSubtitle = state.batteryShowSubtitle,
+            barColorMode = state.batteryBarColorMode,
+            barCustomColor = state.batteryBarCustomColor,
         )
     }
 
@@ -2853,5 +2953,725 @@ private class YearProgressView(
 
     private companion object {
         const val TICK_MS = 60_000L
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 System Info open-gauge complications ([WidgetKind.CPU],
+ * [WidgetKind.RAM], and [WidgetKind.STORAGE]).
+ *
+ * Matches [TemperatureGaugeView]'s 270° open arc (`135°..405°`), green-to-red load gradient,
+ * overhanging indicator dot, centered percentage readout, and 6-o'clock hardware glyph.
+ */
+private class SystemGaugeView(
+    context: Context,
+    private val kind: WidgetKind,
+    private val isAod: Boolean,
+    private val onPercentChanged: (Int?) -> Unit,
+) : View(context) {
+    private var livePercent: Int? = null
+    private var previewPercent: Int? = null
+    private var unsubscribe: (() -> Unit)? = null
+
+    private var customForeground: Int? = null
+    private var showPercent: Boolean = true
+    private var colorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT
+    private var customBarColor: Int = WhatWidgetSettings.DEFAULT_SYSTEM_GAUGE_GREEN
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val gaugePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val arcRect = RectF()
+    private val iconRect = RectF()
+    private val iconPath = Path()
+    private val notchPath = Path()
+    private val gradientMatrix = Matrix()
+
+    fun setPreviewPercent(percent: Int?) {
+        val clamped = percent?.coerceIn(0, 100)
+        if (previewPercent == clamped) return
+        previewPercent = clamped
+        syncSubscription()
+        notifyAndInvalidate()
+    }
+
+    fun setStyle(
+        customForeground: Int?,
+        showPercent: Boolean,
+        colorMode: SystemGaugeColorMode,
+        customBarColor: Int,
+    ) {
+        if (this.customForeground == customForeground &&
+            this.showPercent == showPercent &&
+            this.colorMode == colorMode &&
+            this.customBarColor == customBarColor
+        ) return
+        this.customForeground = customForeground
+        this.showPercent = showPercent
+        this.colorMode = colorMode
+        this.customBarColor = customBarColor
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isAod && previewPercent == null) {
+            SystemInfoMonitor.sampleOnce(context) { snapshot ->
+                livePercent = snapshot.percentFor(kind)
+                notifyAndInvalidate()
+            }
+        } else {
+            syncSubscription()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopObserving()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        syncSubscription(isVisible)
+    }
+
+    private fun syncSubscription(currentlyVisible: Boolean = isShown) {
+        val shouldObserve = !isAod && previewPercent == null && isAttachedToWindow && currentlyVisible
+        if (shouldObserve) {
+            if (unsubscribe == null) {
+                unsubscribe = SystemInfoMonitor.observe(context) { snapshot ->
+                    val next = snapshot.percentFor(kind)
+                    if (livePercent != next) {
+                        livePercent = next
+                        notifyAndInvalidate()
+                    }
+                }
+            }
+        } else {
+            stopObserving()
+        }
+    }
+
+    private fun stopObserving() {
+        unsubscribe?.invoke()
+        unsubscribe = null
+    }
+
+    private fun notifyAndInvalidate() {
+        onPercentChanged(previewPercent ?: livePercent)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val strokeW = side * 0.088f
+        val pad = side * 0.125f + strokeW * 0.5f
+        val radius = (side * 0.5f) - pad
+        arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+
+        // Subtle background track along the 270° open arc (135° -> 405°, gap at 6 o'clock).
+        trackPaint.strokeWidth = strokeW
+        trackPaint.color = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.22f)
+        canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, trackPaint)
+
+        val pct = previewPercent ?: livePercent
+        val fraction = ((pct ?: 0).coerceIn(0, 100)) / 100f
+
+        // Active gauge bar.
+        gaugePaint.strokeWidth = strokeW
+        when {
+            isAod -> {
+                gaugePaint.shader = null
+                gaugePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.45f)
+                canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, gaugePaint)
+            }
+
+            colorMode == SystemGaugeColorMode.LOAD_GRADIENT -> {
+                // Place the SweepGradient 0°/360° seam at 90° (center of the empty bottom gap)
+                // so 135° (0%) gets pure green and 405° (100%) gets pure red with zero cap bleed.
+                val shader = SweepGradient(cx, cy, LOAD_GRADIENT_COLORS, LOAD_GRADIENT_POSITIONS)
+                gradientMatrix.reset()
+                gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
+                shader.setLocalMatrix(gradientMatrix)
+                gaugePaint.color = Color.WHITE
+                gaugePaint.shader = shader
+                canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, gaugePaint)
+            }
+
+            else -> {
+                gaugePaint.shader = null
+                gaugePaint.color = if (colorMode == SystemGaugeColorMode.CUSTOM) customBarColor else fgColor
+                if (pct != null && fraction > 0.005f) {
+                    canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE * fraction, false, gaugePaint)
+                }
+            }
+        }
+
+        // Overhanging indicator dot riding along the 270° arc (matching TemperatureGaugeView).
+        if (pct != null) {
+            val angleRad = Math.toRadians((START_ANGLE + SWEEP_ANGLE * fraction).toDouble())
+            val dotX = cx + (radius * cos(angleRad)).toFloat()
+            val dotY = cy + (radius * sin(angleRad)).toFloat()
+            dotPaint.color = fgColor
+            canvas.drawCircle(dotX, dotY, strokeW * 0.64f, dotPaint)
+        }
+
+        // Centered usage percentage label.
+        val suffix = if (showPercent) "%" else ""
+        val label = if (pct != null) "$pct$suffix" else "--$suffix"
+        val sizeFactor = when {
+            label.length >= 4 -> 0.215f
+            label.length == 3 -> 0.25f
+            else -> 0.29f
+        }
+        valuePaint.color = fgColor
+        valuePaint.textSize = side * sizeFactor
+        val maxTextWidth = (radius - strokeW * 0.72f) * 1.88f
+        val measuredWidth = valuePaint.measureText(label)
+        if (measuredWidth > maxTextWidth && measuredWidth > 0f) {
+            valuePaint.textSize *= (maxTextWidth / measuredWidth)
+        }
+        val fm = valuePaint.fontMetrics
+        val textBaseline = cy - side * 0.015f - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(label, cx, textBaseline, valuePaint)
+
+        // Bottom 6-o'clock gap hardware icon.
+        val iconSize = side * 0.24f
+        val iconCy = cy + radius * 0.84f
+        when (kind) {
+            WidgetKind.CPU -> drawCpuChipIcon(canvas, cx, iconCy, iconSize, fgColor)
+            WidgetKind.RAM -> drawRamStickIcon(canvas, cx, iconCy, iconSize, fgColor)
+            WidgetKind.STORAGE -> drawHardDriveIcon(canvas, cx, iconCy, iconSize, fgColor)
+            else -> Unit
+        }
+    }
+
+    private fun drawCpuChipIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
+        iconFillPaint.color = color
+        iconStrokePaint.color = color
+
+        // Outer IC package square.
+        val bodyHalf = size * 0.30f
+        val bodyCorner = size * 0.085f
+        iconStrokePaint.strokeWidth = size * 0.092f
+        iconRect.set(cx - bodyHalf, cy - bodyHalf, cx + bodyHalf, cy + bodyHalf)
+        canvas.drawRoundRect(iconRect, bodyCorner, bodyCorner, iconStrokePaint)
+
+        // Inner silicon die square.
+        val dieHalf = size * 0.135f
+        val dieCorner = size * 0.035f
+        iconRect.set(cx - dieHalf, cy - dieHalf, cx + dieHalf, cy + dieHalf)
+        canvas.drawRoundRect(iconRect, dieCorner, dieCorner, iconFillPaint)
+
+        // 3 pins along each of the 4 edges.
+        iconStrokePaint.strokeWidth = size * 0.082f
+        val pinInner = bodyHalf + size * 0.02f
+        val pinOuter = size * 0.47f
+        for (offset in CHIP_PIN_OFFSETS) {
+            val d = size * offset
+            // Top & bottom pins
+            canvas.drawLine(cx + d, cy - pinInner, cx + d, cy - pinOuter, iconStrokePaint)
+            canvas.drawLine(cx + d, cy + pinInner, cx + d, cy + pinOuter, iconStrokePaint)
+            // Left & right pins
+            canvas.drawLine(cx - pinInner, cy + d, cx - pinOuter, cy + d, iconStrokePaint)
+            canvas.drawLine(cx + pinInner, cy + d, cx + pinOuter, cy + d, iconStrokePaint)
+        }
+    }
+
+    private fun drawRamStickIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
+        iconFillPaint.color = color
+        iconStrokePaint.color = color
+
+        // Horizontal DIMM PCB outline with subtle side keyway notches.
+        val halfW = size * 0.50f
+        val top = cy - size * 0.25f
+        val bottom = cy + size * 0.17f
+        val corner = size * 0.065f
+        val notchY = (top + bottom) * 0.5f
+        val notchR = size * 0.065f
+
+        iconPath.reset()
+        iconRect.set(cx - halfW, top, cx + halfW, bottom)
+        iconPath.addRoundRect(iconRect, corner, corner, Path.Direction.CW)
+        notchPath.reset()
+        notchPath.addCircle(cx - halfW, notchY, notchR, Path.Direction.CW)
+        notchPath.addCircle(cx + halfW, notchY, notchR, Path.Direction.CW)
+        iconPath.op(notchPath, Path.Op.DIFFERENCE)
+
+        iconStrokePaint.strokeWidth = size * 0.085f
+        canvas.drawPath(iconPath, iconStrokePaint)
+
+        // 3 memory IC chips across the PCB.
+        val chipHalfW = size * 0.072f
+        val chipTop = top + size * 0.115f
+        val chipBot = bottom - size * 0.115f
+        val chipCorner = size * 0.022f
+        for (offset in RAM_CHIP_OFFSETS) {
+            val chipCx = cx + size * offset
+            iconRect.set(chipCx - chipHalfW, chipTop, chipCx + chipHalfW, chipBot)
+            canvas.drawRoundRect(iconRect, chipCorner, chipCorner, iconFillPaint)
+        }
+
+        // Bottom edge contact pin ticks.
+        iconStrokePaint.strokeWidth = size * 0.08f
+        val pinTop = bottom + size * 0.02f
+        val pinBot = cy + size * 0.33f
+        for (offset in RAM_PIN_OFFSETS) {
+            val x = cx + size * offset
+            canvas.drawLine(x, pinTop, x, pinBot, iconStrokePaint)
+        }
+    }
+
+    private fun drawHardDriveIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, color: Int) {
+        iconFillPaint.color = color
+        iconStrokePaint.color = color
+
+        // Upright rounded hard drive casing.
+        val halfW = size * 0.37f
+        val halfH = size * 0.45f
+        val corner = size * 0.105f
+        iconStrokePaint.strokeWidth = size * 0.09f
+        iconRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+        canvas.drawRoundRect(iconRect, corner, corner, iconStrokePaint)
+
+        // Upper magnetic platter ring + central spindle dot.
+        val platterCy = cy - size * 0.085f
+        val platterR = size * 0.195f
+        iconStrokePaint.strokeWidth = size * 0.078f
+        canvas.drawCircle(cx, platterCy, platterR, iconStrokePaint)
+        canvas.drawCircle(cx, platterCy, size * 0.05f, iconFillPaint)
+
+        // Bottom-left actuator head sweep line.
+        iconStrokePaint.strokeWidth = size * 0.078f
+        canvas.drawLine(
+            cx - size * 0.21f,
+            cy + size * 0.15f,
+            cx - size * 0.08f,
+            platterCy + size * 0.08f,
+            iconStrokePaint,
+        )
+
+        // Bottom front bay slot & status LED dot.
+        val bayY = cy + size * 0.285f
+        iconStrokePaint.strokeWidth = size * 0.082f
+        canvas.drawLine(cx - size * 0.21f, bayY, cx + size * 0.05f, bayY, iconStrokePaint)
+        canvas.drawCircle(cx + size * 0.20f, bayY, size * 0.048f, iconFillPaint)
+    }
+
+    private companion object {
+        const val GAP_CENTER_ANGLE = 90f
+        const val START_ANGLE = 135f
+        const val SWEEP_ANGLE = 270f
+
+        val LOAD_GRADIENT_POSITIONS = floatArrayOf(0f, 0.125f, 0.3125f, 0.50f, 0.6875f, 0.875f, 1f)
+        val LOAD_GRADIENT_COLORS = intArrayOf(
+            0xFF34C759.toInt(), // 0% seam guard (green)
+            0xFF34C759.toInt(), // 0% start cap at 135° (green)
+            0xFFA3E635.toInt(), // 25% (lime-green)
+            0xFFFACC15.toInt(), // 50% top center (golden yellow)
+            0xFFFB923C.toInt(), // 75% (warm orange)
+            0xFFEF4444.toInt(), // 100% end cap at 405° (red)
+            0xFFEF4444.toInt(), // 100% seam guard (red)
+        )
+
+        val CHIP_PIN_OFFSETS = floatArrayOf(-0.165f, 0f, 0.165f)
+        val RAM_CHIP_OFFSETS = floatArrayOf(-0.24f, 0f, 0.24f)
+        val RAM_PIN_OFFSETS = floatArrayOf(-0.28f, -0.095f, 0.095f, 0.28f)
+    }
+}
+
+/**
+ * Programmatically drawn 2×1 Battery Time Remaining complication ([WidgetKind.BATTERY_TIME]).
+ *
+ * Displays the phone's OS-calculated remaining battery duration (or estimated time until full
+ * with a lightning icon while charging), live battery percentage, and a capsule level bar.
+ */
+private class BatteryTimeView(
+    context: Context,
+    private val isAod: Boolean,
+    private val onDescriptionChanged: (String) -> Unit,
+) : View(context) {
+    private var liveSnapshot: BatterySnapshot? = null
+    private var previewSnapshot: BatterySnapshot? = null
+    private var unsubscribe: (() -> Unit)? = null
+
+    private var shape: CardShape = CardShape.DEFAULT
+    private var customForeground: Int? = null
+    private var timeFormat: BatteryTimeFormat = BatteryTimeFormat.HOURS_MINUTES
+    private var showSubtitle: Boolean = true
+    private var barColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL
+    private var barCustomColor: Int = WhatWidgetSettings.DEFAULT_SYSTEM_GAUGE_GREEN
+
+    private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val percentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val rect = RectF()
+    private val boltPath = Path()
+
+    fun setPreviewBattery(snapshot: BatterySnapshot?) {
+        if (previewSnapshot == snapshot) return
+        previewSnapshot = snapshot
+        syncSubscription()
+        notifyAndInvalidate()
+    }
+
+    fun setStyle(
+        shape: CardShape,
+        customForeground: Int?,
+        timeFormat: BatteryTimeFormat,
+        showSubtitle: Boolean,
+        barColorMode: BatteryBarColorMode,
+        barCustomColor: Int,
+    ) {
+        if (this.shape == shape &&
+            this.customForeground == customForeground &&
+            this.timeFormat == timeFormat &&
+            this.showSubtitle == showSubtitle &&
+            this.barColorMode == barColorMode &&
+            this.barCustomColor == barCustomColor
+        ) return
+        this.shape = shape
+        this.customForeground = customForeground
+        this.timeFormat = timeFormat
+        this.showSubtitle = showSubtitle
+        this.barColorMode = barColorMode
+        this.barCustomColor = barCustomColor
+        notifyAndInvalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isAod && previewSnapshot == null) {
+            BatteryTimeMonitor.sampleOnce(context) { snapshot ->
+                liveSnapshot = snapshot
+                notifyAndInvalidate()
+            }
+        } else {
+            syncSubscription()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopObserving()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        syncSubscription(isVisible)
+    }
+
+    private fun syncSubscription(currentlyVisible: Boolean = isShown) {
+        val shouldObserve = !isAod && previewSnapshot == null && isAttachedToWindow && currentlyVisible
+        if (shouldObserve) {
+            if (unsubscribe == null) {
+                unsubscribe = BatteryTimeMonitor.observe(context) { snapshot ->
+                    if (liveSnapshot != snapshot) {
+                        liveSnapshot = snapshot
+                        notifyAndInvalidate()
+                    }
+                }
+            }
+        } else {
+            stopObserving()
+        }
+    }
+
+    private fun stopObserving() {
+        unsubscribe?.invoke()
+        unsubscribe = null
+    }
+
+    private fun notifyAndInvalidate() {
+        val snap = previewSnapshot ?: liveSnapshot
+        val desc = if (snap == null) {
+            "Battery Time"
+        } else {
+            val timePart = buildPrimaryText(snap)
+            val subPart = buildSubtitleText(snap)
+            "Battery ${snap.levelPercent}%, $timePart, $subPart"
+        }
+        onDescriptionChanged(desc)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
+        val right = w - padX
+        if (right <= padX) return
+
+        val snap = previewSnapshot ?: liveSnapshot
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+        val barColor = resolveBarColor(snap, fgColor)
+        val trackColor = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.24f)
+
+        // Header row: [Battery/Lightning Icon] + Hero Time Remaining (left) | Battery % (right).
+        val headerTop = h * if (showSubtitle) 0.13f else 0.18f
+        timePaint.color = fgColor
+        timePaint.textSize = h * 0.215f
+        val heroFm = timePaint.fontMetrics
+        val textBaseline = headerTop - heroFm.ascent
+        val rowCenterY = textBaseline + (heroFm.ascent + heroFm.descent) * 0.5f
+
+        val percentText = if (snap != null) "${snap.levelPercent}%" else "--%"
+        percentPaint.color = WhatWidgetCardView.dimColor(fgColor, 0.90f)
+        percentPaint.textSize = h * 0.185f
+        val percentWidth = percentPaint.measureText(percentText)
+        canvas.drawText(percentText, right, textBaseline, percentPaint)
+
+        // Leading status glyph (charging lightning bolt vs. horizontal battery icon).
+        val timeStartX: Float
+        if (snap?.isCharging == true) {
+            val boltW = h * 0.135f
+            val boltH = h * 0.21f
+            val boltColor = if (!isAod && barColorMode != BatteryBarColorMode.FOLLOW_TEXT) barColor else fgColor
+            drawLightningBolt(canvas, padX + boltW * 0.5f, rowCenterY, boltW, boltH, boltColor)
+            timeStartX = padX + boltW + h * 0.055f
+        } else {
+            val battW = h * 0.235f
+            val battH = h * 0.138f
+            val nubW = h * 0.026f
+            drawBatteryGlyph(
+                canvas = canvas,
+                left = padX,
+                centerY = rowCenterY,
+                bodyW = battW,
+                bodyH = battH,
+                nubW = nubW,
+                levelFraction = (snap?.levelPercent ?: 0) / 100f,
+                outlineColor = fgColor,
+                fillColor = barColor,
+            )
+            timeStartX = padX + battW + nubW + h * 0.06f
+        }
+
+        val primaryText = buildPrimaryText(snap)
+        val maxPrimaryWidth = (right - timeStartX - percentWidth - h * 0.075f).coerceAtLeast(h * 0.35f)
+        val measuredPrimary = timePaint.measureText(primaryText)
+        if (measuredPrimary > maxPrimaryWidth && measuredPrimary > 0f) {
+            timePaint.textSize *= (maxPrimaryWidth / measuredPrimary)
+        }
+        canvas.drawText(primaryText, timeStartX, textBaseline, timePaint)
+
+        // Optional status subtitle row ("Remaining" / "Until full" / "Fully charged").
+        if (showSubtitle) {
+            val subText = buildSubtitleText(snap)
+            subtitlePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.70f)
+            subtitlePaint.textSize = h * 0.125f
+            val maxSubW = right - padX
+            val measuredSub = subtitlePaint.measureText(subText)
+            if (measuredSub > maxSubW && measuredSub > 0f) {
+                subtitlePaint.textSize *= (maxSubW / measuredSub)
+            }
+            val subFm = subtitlePaint.fontMetrics
+            val subBaseline = textBaseline + heroFm.descent + h * 0.03f - subFm.ascent
+            canvas.drawText(subText, padX, subBaseline, subtitlePaint)
+        }
+
+        // Bottom capsule battery level bar.
+        val barCenterY = h * if (showSubtitle) 0.76f else 0.69f
+        val barHeight = h * 0.165f
+        val barRadius = barHeight * 0.5f
+        val barTop = barCenterY - barRadius
+        val barBottom = barCenterY + barRadius
+
+        fillPaint.color = trackColor
+        rect.set(padX, barTop, right, barBottom)
+        canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
+
+        val levelFraction = ((snap?.levelPercent ?: 0).coerceIn(0, 100)) / 100f
+        if (levelFraction > 0f) {
+            val fillWidth = ((right - padX) * levelFraction).coerceAtLeast(barHeight).coerceAtMost(right - padX)
+            fillPaint.color = barColor
+            rect.set(padX, barTop, padX + fillWidth, barBottom)
+            canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
+        }
+    }
+
+    private fun resolveBarColor(snap: BatterySnapshot?, fgColor: Int): Int {
+        if (isAod) return WhatWidgetCardView.dimColor(fgColor, 0.58f)
+        return when (barColorMode) {
+            BatteryBarColorMode.FOLLOW_TEXT -> fgColor
+            BatteryBarColorMode.CUSTOM -> barCustomColor
+            BatteryBarColorMode.BATTERY_LEVEL -> when {
+                snap == null -> COLOR_GREEN
+                snap.isCharging || snap.isFull -> COLOR_GREEN
+                snap.levelPercent <= 15 -> COLOR_RED
+                snap.levelPercent <= 25 || snap.isPowerSave -> COLOR_AMBER
+                else -> COLOR_GREEN
+            }
+        }
+    }
+
+    private fun buildPrimaryText(snap: BatterySnapshot?): String {
+        if (snap == null) return "--"
+        if (snap.isFull) return "Full"
+        if (snap.isCharging) {
+            val ms = snap.remainingMs
+            return if (ms != null && ms > 0L) {
+                val dur = formatDuration(ms, timeFormat)
+                if (showSubtitle) dur else "$dur to full"
+            } else {
+                "Charging"
+            }
+        }
+        val ms = snap.remainingMs
+        return if (ms != null && ms > 0L) {
+            formatDuration(ms, timeFormat)
+        } else if (snap.permissionDenied) {
+            "--"
+        } else {
+            "Calculating…"
+        }
+    }
+
+    private fun buildSubtitleText(snap: BatterySnapshot?): String {
+        if (snap == null) return "Battery"
+        if (snap.isFull) return "Fully charged"
+        if (snap.isCharging) {
+            return if (snap.remainingMs != null && snap.remainingMs > 0L) {
+                "Until full"
+            } else {
+                "Estimating charge time…"
+            }
+        }
+        return when {
+            snap.remainingMs != null && snap.remainingMs > 0L ->
+                if (snap.isPowerSave) "Power Saver · Remaining" else "Remaining"
+            snap.permissionDenied -> "Live estimate on lock screen"
+            else -> "Estimating usage…"
+        }
+    }
+
+    private fun drawBatteryGlyph(
+        canvas: Canvas,
+        left: Float,
+        centerY: Float,
+        bodyW: Float,
+        bodyH: Float,
+        nubW: Float,
+        levelFraction: Float,
+        outlineColor: Int,
+        fillColor: Int,
+    ) {
+        val strokeW = (bodyH * 0.145f).coerceAtLeast(1.5f)
+        val top = centerY - bodyH * 0.5f
+        val bottom = centerY + bodyH * 0.5f
+        val right = left + bodyW
+        val corner = bodyH * 0.24f
+
+        strokePaint.color = outlineColor
+        strokePaint.strokeWidth = strokeW
+        rect.set(left + strokeW * 0.5f, top + strokeW * 0.5f, right - strokeW * 0.5f, bottom - strokeW * 0.5f)
+        canvas.drawRoundRect(rect, corner, corner, strokePaint)
+
+        // Positive terminal nub on right side.
+        val nubH = bodyH * 0.44f
+        fillPaint.color = WhatWidgetCardView.dimColor(outlineColor, 0.85f)
+        rect.set(right + strokeW * 0.35f, centerY - nubH * 0.5f, right + strokeW * 0.35f + nubW, centerY + nubH * 0.5f)
+        canvas.drawRoundRect(rect, nubW * 0.5f, nubW * 0.5f, fillPaint)
+
+        // Proportional inner level fill.
+        val inset = strokeW * 1.35f
+        val innerLeft = left + inset
+        val innerRight = right - inset
+        val innerMaxW = (innerRight - innerLeft).coerceAtLeast(0f)
+        if (levelFraction > 0f && innerMaxW > 0f) {
+            val fillW = (innerMaxW * levelFraction).coerceAtLeast(strokeW * 1.1f).coerceAtMost(innerMaxW)
+            val innerCorner = (corner * 0.45f).coerceAtLeast(1f)
+            fillPaint.color = fillColor
+            rect.set(innerLeft, top + inset, innerLeft + fillW, bottom - inset)
+            canvas.drawRoundRect(rect, innerCorner, innerCorner, fillPaint)
+        }
+    }
+
+    private fun drawLightningBolt(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        w: Float,
+        h: Float,
+        color: Int,
+    ) {
+        boltPath.reset()
+        boltPath.moveTo(cx + w * 0.14f, cy - h * 0.50f)
+        boltPath.lineTo(cx - w * 0.46f, cy + h * 0.06f)
+        boltPath.lineTo(cx - w * 0.04f, cy + h * 0.06f)
+        boltPath.lineTo(cx - w * 0.16f, cy + h * 0.50f)
+        boltPath.lineTo(cx + w * 0.46f, cy - h * 0.06f)
+        boltPath.lineTo(cx + w * 0.04f, cy - h * 0.06f)
+        boltPath.close()
+        fillPaint.color = color
+        canvas.drawPath(boltPath, fillPaint)
+    }
+
+    private companion object {
+        const val COLOR_GREEN = 0xFF34C759.toInt()
+        const val COLOR_AMBER = 0xFFFFB300.toInt()
+        const val COLOR_RED = 0xFFFF3B30.toInt()
+
+        fun formatDuration(ms: Long, format: BatteryTimeFormat): String {
+            val totalMins = (ms / 60_000L).coerceAtLeast(1L)
+            if (totalMins < 60L) return "${totalMins}m"
+            val totalHours = totalMins / 60L
+            val mins = totalMins % 60L
+            if (format == BatteryTimeFormat.DAYS_HOURS && totalHours >= 24L) {
+                val days = totalHours / 24L
+                val remHours = totalHours % 24L
+                return if (remHours == 0L) "${days}d" else "${days}d ${remHours}h"
+            }
+            return if (mins == 0L) "${totalHours}h" else "${totalHours}h ${mins}m"
+        }
     }
 }

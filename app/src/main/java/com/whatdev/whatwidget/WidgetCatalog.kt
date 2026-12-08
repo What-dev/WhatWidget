@@ -63,13 +63,30 @@ enum class WidgetKind(
     WALLET(0x5748574E, "wallet", WhatWidgetSpec.SIZE_1X1, "Wallet"),
 
     /** 2x1 Year / Month / Week / Day progress complication ("WHW\x4F"). */
-    YEAR_PROGRESS(0x5748574F, "year_progress", WhatWidgetSpec.SIZE_2X1, "Year Progress");
+    YEAR_PROGRESS(0x5748574F, "year_progress", WhatWidgetSpec.SIZE_2X1, "Year Progress"),
+
+    /** 1x1 open-gauge CPU load complication with IC chip icon ("WHW\x50"). */
+    CPU(0x57485750, "cpu", WhatWidgetSpec.SIZE_1X1, "CPU"),
+
+    /** 1x1 open-gauge RAM usage complication with DIMM stick icon ("WHW\x51"). */
+    RAM(0x57485751, "ram", WhatWidgetSpec.SIZE_1X1, "RAM"),
+
+    /** 1x1 open-gauge internal storage usage complication with hard drive icon ("WHW\x52"). */
+    STORAGE(0x57485752, "storage", WhatWidgetSpec.SIZE_1X1, "Storage"),
+
+    /** 2x1 Battery time remaining & charge-time complication ("WHW\x53"). */
+    BATTERY_TIME(0x57485753, "battery_time", WhatWidgetSpec.SIZE_2X1, "Battery Time");
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
                 this == WIND ||
                 this == SUN_PATH ||
                 this == SUN_MAP
+
+    val isSystemInfo: Boolean
+        get() = this == CPU ||
+                this == RAM ||
+                this == STORAGE
 
     val url: String = "whatwidget://${WhatWidgetSpec.PACKAGE}/$key"
 
@@ -165,6 +182,48 @@ enum class GaugeColorMode(val key: String, val label: String) {
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+enum class SystemGaugeColorMode(val key: String, val label: String) {
+    /** Full 270° green (0%) → yellow → orange → red (100%) load gradient bar. */
+    LOAD_GRADIENT("gradient", "Load Gradient"),
+
+    /** Uses the widget's foreground/icon color. */
+    FOLLOW_ICON("follow_icon", "Follow Icon"),
+
+    /** User-chosen custom gauge bar color. */
+    CUSTOM("custom", "Custom");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: LOAD_GRADIENT
+    }
+}
+
+enum class BatteryTimeFormat(val key: String, val label: String) {
+    /** Total hours and minutes, e.g. "14h 25m" or "28h 15m". */
+    HOURS_MINUTES("hm", "Hours (28h 15m)"),
+
+    /** Days and hours when >= 24h, e.g. "1d 4h", otherwise "14h 25m". */
+    DAYS_HOURS("dh", "Days (1d 4h)");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: HOURS_MINUTES
+    }
+}
+
+enum class BatteryBarColorMode(val key: String, val label: String) {
+    /** Dynamic status color: green (>25% / charging), amber (16–25% / saver), red (<=15%). */
+    BATTERY_LEVEL("level", "Battery Level"),
+
+    /** Uses the widget's foreground/text color. */
+    FOLLOW_TEXT("follow_text", "Follow Text"),
+
+    /** User-chosen custom progress bar color. */
+    CUSTOM("custom", "Custom");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: BATTERY_LEVEL
     }
 }
 
@@ -295,6 +354,18 @@ data class GridSize(val rows: Int, val cols: Int) {
     fun label(): String = "${rows}×${cols}"
 }
 
+data class BatterySnapshot(
+    val levelPercent: Int,
+    val isCharging: Boolean,
+    val isPlugged: Boolean,
+    val isFull: Boolean,
+    val isPowerSave: Boolean = false,
+    /** Phone-calculated discharge time remaining (unplugged) or charge time until full (charging), in ms. */
+    val remainingMs: Long? = null,
+    /** True only when the current process lacks BATTERY_STATS permission for discharge estimates. */
+    val permissionDenied: Boolean = false,
+)
+
 data class WeatherSnapshot(
     val currentC: Int,
     val lowC: Int,
@@ -392,6 +463,19 @@ data class WhatWidgetSettings(
     val yearTrackColor: Int = DEFAULT_YEAR_TRACK,
     val yearCustomTextColor: Boolean = false,
     val yearTextColor: Int = Color.WHITE,
+    val cpuShowPercent: Boolean = true,
+    val cpuGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
+    val cpuGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val ramShowPercent: Boolean = true,
+    val ramGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
+    val ramGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val storageShowPercent: Boolean = true,
+    val storageGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
+    val storageGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val batteryTimeFormat: BatteryTimeFormat = BatteryTimeFormat.HOURS_MINUTES,
+    val batteryShowSubtitle: Boolean = true,
+    val batteryBarColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL,
+    val batteryBarCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
     val lockScreenLongPressMenu: Boolean = true,
     val containerSizes: Map<String, GridSize> = emptyMap(),
     val containerSizesUpdatedAt: Long = 0L,
@@ -445,6 +529,19 @@ data class WhatWidgetSettings(
         editor.putInt(KEY_YEAR_TRACK_COLOR, yearTrackColor)
         editor.putBoolean(KEY_YEAR_CUSTOM_TEXT, yearCustomTextColor)
         editor.putInt(KEY_YEAR_TEXT_COLOR, yearTextColor)
+        editor.putBoolean(KEY_CPU_SHOW_PERCENT, cpuShowPercent)
+        editor.putString(KEY_CPU_GAUGE_COLOR_MODE, cpuGaugeColorMode.key)
+        editor.putInt(KEY_CPU_GAUGE_CUSTOM_COLOR, cpuGaugeCustomColor)
+        editor.putBoolean(KEY_RAM_SHOW_PERCENT, ramShowPercent)
+        editor.putString(KEY_RAM_GAUGE_COLOR_MODE, ramGaugeColorMode.key)
+        editor.putInt(KEY_RAM_GAUGE_CUSTOM_COLOR, ramGaugeCustomColor)
+        editor.putBoolean(KEY_STORAGE_SHOW_PERCENT, storageShowPercent)
+        editor.putString(KEY_STORAGE_GAUGE_COLOR_MODE, storageGaugeColorMode.key)
+        editor.putInt(KEY_STORAGE_GAUGE_CUSTOM_COLOR, storageGaugeCustomColor)
+        editor.putString(KEY_BATTERY_TIME_FORMAT, batteryTimeFormat.key)
+        editor.putBoolean(KEY_BATTERY_SHOW_SUBTITLE, batteryShowSubtitle)
+        editor.putString(KEY_BATTERY_BAR_COLOR_MODE, batteryBarColorMode.key)
+        editor.putInt(KEY_BATTERY_BAR_CUSTOM_COLOR, batteryBarCustomColor)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
         editor.putString(KEY_CONTAINER_SIZES, encodeContainerSizes(containerSizes))
         editor.putLong(KEY_CONTAINER_SIZES_TS, containerSizesUpdatedAt)
@@ -499,10 +596,24 @@ data class WhatWidgetSettings(
         const val KEY_YEAR_TRACK_COLOR = "year_progress_track_color"
         const val KEY_YEAR_CUSTOM_TEXT = "year_progress_custom_text"
         const val KEY_YEAR_TEXT_COLOR = "year_progress_text_color"
+        const val KEY_CPU_SHOW_PERCENT = "cpu_show_percent"
+        const val KEY_CPU_GAUGE_COLOR_MODE = "cpu_gauge_color_mode"
+        const val KEY_CPU_GAUGE_CUSTOM_COLOR = "cpu_gauge_custom_color"
+        const val KEY_RAM_SHOW_PERCENT = "ram_show_percent"
+        const val KEY_RAM_GAUGE_COLOR_MODE = "ram_gauge_color_mode"
+        const val KEY_RAM_GAUGE_CUSTOM_COLOR = "ram_gauge_custom_color"
+        const val KEY_STORAGE_SHOW_PERCENT = "storage_show_percent"
+        const val KEY_STORAGE_GAUGE_COLOR_MODE = "storage_gauge_color_mode"
+        const val KEY_STORAGE_GAUGE_CUSTOM_COLOR = "storage_gauge_custom_color"
+        const val KEY_BATTERY_TIME_FORMAT = "battery_time_format"
+        const val KEY_BATTERY_SHOW_SUBTITLE = "battery_show_subtitle"
+        const val KEY_BATTERY_BAR_COLOR_MODE = "battery_bar_color_mode"
+        const val KEY_BATTERY_BAR_CUSTOM_COLOR = "battery_bar_custom_color"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
         const val KEY_CONTAINER_SIZES = "widget_container_sizes"
         const val KEY_CONTAINER_SIZES_TS = "widget_container_sizes_ts"
         const val DEFAULT_YEAR_TRACK = 0x38FFFFFF
+        const val DEFAULT_SYSTEM_GAUGE_GREEN = 0xFF34C759.toInt()
         const val OTHER_WIDGETS_PREFIX = "other_widgets_"
         const val KEY_OTHER_WIDGETS_MODE = "${OTHER_WIDGETS_PREFIX}mode"
         const val KEY_OTHER_WIDGETS_OVERRIDE = "${OTHER_WIDGETS_PREFIX}override"
@@ -602,6 +713,19 @@ data class WhatWidgetSettings(
                     yearTrackColor = prefs.getInt(KEY_YEAR_TRACK_COLOR, DEFAULT_YEAR_TRACK),
                     yearCustomTextColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TEXT, false),
                     yearTextColor = prefs.getInt(KEY_YEAR_TEXT_COLOR, Color.WHITE),
+                    cpuShowPercent = prefs.getBoolean(KEY_CPU_SHOW_PERCENT, true),
+                    cpuGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_CPU_GAUGE_COLOR_MODE, null)),
+                    cpuGaugeCustomColor = prefs.getInt(KEY_CPU_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    ramShowPercent = prefs.getBoolean(KEY_RAM_SHOW_PERCENT, true),
+                    ramGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_RAM_GAUGE_COLOR_MODE, null)),
+                    ramGaugeCustomColor = prefs.getInt(KEY_RAM_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    storageShowPercent = prefs.getBoolean(KEY_STORAGE_SHOW_PERCENT, true),
+                    storageGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_STORAGE_GAUGE_COLOR_MODE, null)),
+                    storageGaugeCustomColor = prefs.getInt(KEY_STORAGE_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    batteryTimeFormat = BatteryTimeFormat.of(prefs.getString(KEY_BATTERY_TIME_FORMAT, null)),
+                    batteryShowSubtitle = prefs.getBoolean(KEY_BATTERY_SHOW_SUBTITLE, true),
+                    batteryBarColorMode = BatteryBarColorMode.of(prefs.getString(KEY_BATTERY_BAR_COLOR_MODE, null)),
+                    batteryBarCustomColor = prefs.getInt(KEY_BATTERY_BAR_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
                     containerSizes = decodeContainerSizes(prefs.getString(KEY_CONTAINER_SIZES, null)),
                     containerSizesUpdatedAt = prefs.getLong(KEY_CONTAINER_SIZES_TS, 0L),

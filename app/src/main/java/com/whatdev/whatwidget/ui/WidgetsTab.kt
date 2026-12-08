@@ -52,6 +52,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.launch
+import com.whatdev.whatwidget.BatteryBarColorMode
+import com.whatdev.whatwidget.BatteryTimeFormat
 import com.whatdev.whatwidget.CardShape
 import com.whatdev.whatwidget.FlashlightBrightnessMode
 import com.whatdev.whatwidget.GaugeColorMode
@@ -60,6 +62,7 @@ import com.whatdev.whatwidget.ProgressMetricMode
 import com.whatdev.whatwidget.ProgressSpan
 import com.whatdev.whatwidget.ProgressSubtitleMode
 import com.whatdev.whatwidget.SunMapThemeMode
+import com.whatdev.whatwidget.SystemGaugeColorMode
 import com.whatdev.whatwidget.TemperatureUnit
 import com.whatdev.whatwidget.WalletIconStyle
 import com.whatdev.whatwidget.WhatWidgetSettings
@@ -81,6 +84,10 @@ private enum class WidgetPage(val label: String, val kind: WidgetKind?) {
     SUN_PATH("Sun Path", WidgetKind.SUN_PATH),
     SUN_MAP("Sun Map", WidgetKind.SUN_MAP),
     WIND("Wind", WidgetKind.WIND),
+    CPU("CPU", WidgetKind.CPU),
+    RAM("RAM", WidgetKind.RAM),
+    STORAGE("Storage", WidgetKind.STORAGE),
+    BATTERY_TIME("Battery Time", WidgetKind.BATTERY_TIME),
     WALLET("Wallet", WidgetKind.WALLET),
     YEAR_PROGRESS("Year Progress", WidgetKind.YEAR_PROGRESS),
     FLASHLIGHT("Flashlight", WidgetKind.FLASHLIGHT),
@@ -228,6 +235,46 @@ internal fun WidgetsTab(
                             colors = colors,
                             onUpdateSettings = onUpdateSettings,
                         )
+                        WidgetPage.CPU -> SystemGaugeSettings(
+                            kind = WidgetKind.CPU,
+                            description = "1×1 open-gauge processor load complication with IC chip icon. Tap on lock screen to unlock and open Phone Manager.",
+                            showPercent = settings.cpuShowPercent,
+                            colorMode = settings.cpuGaugeColorMode,
+                            customColor = settings.cpuGaugeCustomColor,
+                            settings = settings,
+                            colors = colors,
+                            onShowPercentChange = { onUpdateSettings(settings.copy(cpuShowPercent = it)) },
+                            onColorModeChange = { onUpdateSettings(settings.copy(cpuGaugeColorMode = it)) },
+                            onCustomColorChange = { onUpdateSettings(settings.copy(cpuGaugeCustomColor = it)) },
+                            onUpdateSettings = onUpdateSettings,
+                        )
+                        WidgetPage.RAM -> SystemGaugeSettings(
+                            kind = WidgetKind.RAM,
+                            description = "1×1 open-gauge memory usage complication with RAM stick icon. Tap on lock screen to unlock and open Phone Manager.",
+                            showPercent = settings.ramShowPercent,
+                            colorMode = settings.ramGaugeColorMode,
+                            customColor = settings.ramGaugeCustomColor,
+                            settings = settings,
+                            colors = colors,
+                            onShowPercentChange = { onUpdateSettings(settings.copy(ramShowPercent = it)) },
+                            onColorModeChange = { onUpdateSettings(settings.copy(ramGaugeColorMode = it)) },
+                            onCustomColorChange = { onUpdateSettings(settings.copy(ramGaugeCustomColor = it)) },
+                            onUpdateSettings = onUpdateSettings,
+                        )
+                        WidgetPage.STORAGE -> SystemGaugeSettings(
+                            kind = WidgetKind.STORAGE,
+                            description = "1×1 open-gauge internal storage usage complication with hard drive icon. Tap on lock screen to unlock and open Storage settings.",
+                            showPercent = settings.storageShowPercent,
+                            colorMode = settings.storageGaugeColorMode,
+                            customColor = settings.storageGaugeCustomColor,
+                            settings = settings,
+                            colors = colors,
+                            onShowPercentChange = { onUpdateSettings(settings.copy(storageShowPercent = it)) },
+                            onColorModeChange = { onUpdateSettings(settings.copy(storageGaugeColorMode = it)) },
+                            onCustomColorChange = { onUpdateSettings(settings.copy(storageGaugeCustomColor = it)) },
+                            onUpdateSettings = onUpdateSettings,
+                        )
+                        WidgetPage.BATTERY_TIME -> BatteryTimeSettings(settings, colors, onUpdateSettings)
                         WidgetPage.WALLET -> WalletSettings(settings, colors, onUpdateSettings)
                         WidgetPage.YEAR_PROGRESS -> YearProgressSettings(settings, colors, onUpdateSettings)
                         WidgetPage.FLASHLIGHT -> FlashlightSettings(settings, maxTorchStrength, colors, onUpdateSettings)
@@ -604,6 +651,125 @@ private fun WindSettings(
         } else {
             "Custom speed & accent color"
         },
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun SystemGaugeSettings(
+    kind: WidgetKind,
+    description: String,
+    showPercent: Boolean,
+    colorMode: SystemGaugeColorMode,
+    customColor: Int,
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onShowPercentChange: (Boolean) -> Unit,
+    onColorModeChange: (SystemGaugeColorMode) -> Unit,
+    onCustomColorChange: (Int) -> Unit,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = description,
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    SettingSwitchRow(
+        title = "Show Percent Symbol",
+        subtitle = "Hide % to keep the usage number dead-center",
+        checked = showPercent,
+        colors = colors,
+        onCheckedChange = onShowPercentChange,
+    )
+
+    Text("Gauge Bar Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val barModes = SystemGaugeColorMode.entries
+    SegmentButton(
+        items = barModes.map { it.label },
+        selectedIndex = colorMode.ordinal,
+        onSelectedIndexChange = { idx -> onColorModeChange(barModes[idx]) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (colorMode == SystemGaugeColorMode.CUSTOM) {
+        ColorPickerSection(
+            label = "Custom gauge bar color",
+            color = customColor,
+            allowAlpha = false,
+            isForeground = true,
+            colors = colors,
+            onColorChange = onCustomColorChange,
+        )
+    }
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = kind,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Custom text, dot & icon color",
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun BatteryTimeSettings(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = "2×1 complication showing the phone's calculated battery time remaining, live percentage, and level bar. Automatically switches to estimated time until full with a lightning icon while charging. Tap on lock screen to unlock and open Battery settings.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    Text("Time Format", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val formats = BatteryTimeFormat.entries
+    SegmentButton(
+        items = formats.map { it.label },
+        selectedIndex = settings.batteryTimeFormat.ordinal,
+        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(batteryTimeFormat = formats[idx])) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    SettingSwitchRow(
+        title = "Show Status Subtitle",
+        subtitle = "Display \"Remaining\" / \"Until full\" label above the battery bar",
+        checked = settings.batteryShowSubtitle,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(batteryShowSubtitle = it)) },
+    )
+
+    Text("Progress Bar Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val barModes = BatteryBarColorMode.entries
+    SegmentButton(
+        items = barModes.map { it.label },
+        selectedIndex = settings.batteryBarColorMode.ordinal,
+        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(batteryBarColorMode = barModes[idx])) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (settings.batteryBarColorMode == BatteryBarColorMode.CUSTOM) {
+        ColorPickerSection(
+            label = "Custom battery bar color",
+            color = settings.batteryBarCustomColor,
+            allowAlpha = false,
+            isForeground = true,
+            colors = colors,
+            onColorChange = { onUpdateSettings(settings.copy(batteryBarCustomColor = it)) },
+        )
+    }
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = WidgetKind.BATTERY_TIME,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Custom text & icon color",
         onUpdateSettings = onUpdateSettings,
     )
 }

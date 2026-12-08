@@ -1,10 +1,10 @@
 # WhatWidget
 
-Custom lock screen widgets and lock screen enhancements for **ColorOS 17** (Android 17 / API 37), powered by LSPosed (`libxposed` API 102). Widgets render with ColorOS's native frosted glass blur, dynamic wallpaper tinting, and contour glow—configured through a native **[suqi8/coui](https://github.com/suqi8/coui)** Liquid Glass UI.
+Custom lock screen widgets and lock screen enhancements for **ColorOS & OxygenOS 16 / 17** (Android 16–17 / API 36–37), powered by LSPosed (`libxposed` API 102). Widgets render with ColorOS's native frosted glass blur, dynamic wallpaper tinting, and contour glow—configured through a native **[suqi8/coui](https://github.com/suqi8/coui)** Liquid Glass UI.
 
 ## Widgets
 
-WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, time progress, and quick utilities. **[View full Widgets List →](WIDGETS.md)**
+WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, system info (CPU, RAM, storage, battery time), time progress, and quick utilities. **[View full Widgets List →](WIDGETS.md)**
 
 ## Additional Features
 
@@ -17,7 +17,7 @@ WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, 
 
 ## Requirements
 
-- Rooted OPPO / OnePlus / realme device running **ColorOS 17** (Android 17 / API 37)
+- Rooted OPPO / OnePlus / realme device running **ColorOS or OxygenOS 16 / 17** (Android 16–17 / API 36–37)
 - LSPosed supporting **libxposed API 102**
 - Stock `com.oplus.keyguard.style.widgets` and `com.nearme.instant.platform` packages intact
 

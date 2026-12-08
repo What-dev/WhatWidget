@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -293,7 +294,78 @@ internal class WidgetBridge(
                 openCalendar()
             }
         }
+
+        // Wire System Info gauges (CPU / RAM -> Phone Manager or About Device; Storage -> Storage Settings)
+        // via KeyguardActivityLauncher so tapping on keyguard prompts unlock first.
+        if (kind.isSystemInfo && host == WhatWidgetSpec.SYSTEM_UI &&
+            !isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url
+        ) {
+            view.isClickable = true
+            view.setOnClickListener {
+                when (kind) {
+                    WidgetKind.STORAGE -> openStorageSettings()
+                    WidgetKind.CPU,
+                    WidgetKind.RAM,
+                        -> openSystemPerformance()
+                    else -> Unit
+                }
+            }
+        }
+
+        // Wire Battery Time tap to open Battery settings via KeyguardActivityLauncher.
+        if (kind == WidgetKind.BATTERY_TIME && host == WhatWidgetSpec.SYSTEM_UI &&
+            !isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url
+        ) {
+            view.isClickable = true
+            view.setOnClickListener {
+                openBatterySettings()
+            }
+        }
         return view
+    }
+
+    private fun openBatterySettings() {
+        val launcher = activityLauncher ?: return
+        val powerIntent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+        if (hostContext.packageManager.resolveActivity(powerIntent, 0) != null) {
+            launcher.launch(powerIntent)
+            return
+        }
+        if (launcher.launchPackage(
+                "com.oplus.battery",
+                "com.coloros.oppoguardelf",
+            )
+        ) {
+            return
+        }
+        launcher.launch(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun openStorageSettings() {
+        val launcher = activityLauncher ?: return
+        val storageIntent = Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        if (hostContext.packageManager.resolveActivity(storageIntent, 0) != null) {
+            launcher.launch(storageIntent)
+        } else {
+            launcher.launch(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun openSystemPerformance() {
+        val launcher = activityLauncher ?: return
+        if (launcher.launchPackage(
+                "com.coloros.phonemanager",
+                "com.oplus.phonemanager",
+            )
+        ) {
+            return
+        }
+        val deviceInfoIntent = Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+        if (hostContext.packageManager.resolveActivity(deviceInfoIntent, 0) != null) {
+            launcher.launch(deviceInfoIntent)
+        } else {
+            launcher.launch(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     private fun openCalendar() {

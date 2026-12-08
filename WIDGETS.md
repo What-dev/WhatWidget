@@ -2,7 +2,7 @@
 
 ← [Back to README](README.md)
 
-All widgets are rendered natively in ColorOS 17's lock screen pipeline with **Stock Glass**, **Pure Frosted Blur**, or **Solid Color** backgrounds, and support **Default** squircle or **Circle / Pill** shapes.
+All widgets are rendered natively in ColorOS & OxygenOS (16 / 17)'s lock screen pipeline with **Stock Glass**, **Pure Frosted Blur**, or **Solid Color** backgrounds, and support **Default** squircle or **Circle / Pill** shapes.
 
 ## Weather Complications
 ### Temparature
@@ -19,6 +19,13 @@ All widgets are rendered natively in ColorOS 17's lock screen pipeline with **St
 - **Wind Ring (1×1)**: Full circular gauge with centered wind speed and an overhanging white heading dot—supports classic Orange, speed-mapped Wind Level colors, or a Custom ring color.
 - **Wind Comet (1×1)**: Tapered speed-colored comet arc streaming into an overhanging white heading dot.
 - **Wind Dial (1×1)**: 36-tick compass bezel whose dashes fade smoothly to transparent at 130° away from the wind heading, with an orbiting speed-colored pointer.
+
+## System Info
+
+- **CPU (1×1)**: Open-gauge processor load complication (`0%`–`100%`) with a green-to-red load gradient bar, overhanging indicator dot, `%` symbol toggle, gauge bar color modes (**Load Gradient**, **Follow Icon**, **Custom**), and an IC chip icon in the bottom gauge opening. Tap on lock screen to unlock and open Phone Manager (or About Device).
+- **RAM (1×1)**: Open-gauge memory usage complication (`0%`–`100%`) with a green-to-red load gradient bar, overhanging indicator dot, `%` symbol toggle, gauge bar color modes, and a DIMM RAM stick icon. Tap on lock screen to unlock and open Phone Manager (or About Device).
+- **Storage (1×1)**: Open-gauge internal storage usage complication (`0%`–`100%`) with a green-to-red load gradient bar, overhanging indicator dot, `%` symbol toggle, gauge bar color modes, and a hard drive icon. Tap on lock screen to unlock and open Storage settings.
+- **Battery Time (2×1)**: Wide complication displaying the phone's OS-calculated remaining battery duration (`14h 25m` or `1d 4h`), live battery percentage, battery icon, and capsule level bar. Automatically switches to estimated time until full with a lightning icon while charging, with configurable time format, status subtitle toggle, and bar color modes (**Battery Level**, **Follow Text**, **Custom**). Tap on lock screen to unlock and open Battery settings.
 
 ## Utility & Test
 

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.whatdev.whatwidget.BatterySnapshot
 import com.whatdev.whatwidget.WeatherCondition
 import com.whatdev.whatwidget.WeatherSnapshot
 import com.whatdev.whatwidget.WhatWidgetCardView
@@ -182,6 +183,47 @@ private val PREVIEW_WEATHER_SAMPLES = listOf(
     ),
 )
 
+private val PREVIEW_SYSTEM_PERCENT_SAMPLES = listOf<Int?>(null, 18, 56, 91)
+
+private val PREVIEW_BATTERY_SAMPLES = listOf(
+    BatterySnapshot(
+        levelPercent = 74,
+        isCharging = false,
+        isPlugged = false,
+        isFull = false,
+        remainingMs = (14 * 60L + 25L) * 60_000L,
+    ),
+    BatterySnapshot(
+        levelPercent = 68,
+        isCharging = true,
+        isPlugged = true,
+        isFull = false,
+        remainingMs = 35L * 60_000L,
+    ),
+    BatterySnapshot(
+        levelPercent = 92,
+        isCharging = false,
+        isPlugged = false,
+        isFull = false,
+        remainingMs = (28 * 60L + 15L) * 60_000L,
+    ),
+    BatterySnapshot(
+        levelPercent = 14,
+        isCharging = false,
+        isPlugged = false,
+        isFull = false,
+        isPowerSave = true,
+        remainingMs = (1 * 60L + 12L) * 60_000L,
+    ),
+    BatterySnapshot(
+        levelPercent = 100,
+        isCharging = false,
+        isPlugged = true,
+        isFull = true,
+        remainingMs = null,
+    ),
+)
+
 @Composable
 internal fun WidgetPreviewBanner(
     settings: WhatWidgetSettings,
@@ -194,6 +236,10 @@ internal fun WidgetPreviewBanner(
     var previewTorchLevel by remember { mutableIntStateOf(1) }
     var previewWeatherIdx by remember { mutableIntStateOf(0) }
     var previewYearIdx by remember { mutableIntStateOf(0) }
+    var previewCpuIdx by remember { mutableIntStateOf(0) }
+    var previewRamIdx by remember { mutableIntStateOf(0) }
+    var previewStorageIdx by remember { mutableIntStateOf(0) }
+    var previewBatteryIdx by remember { mutableIntStateOf(0) }
 
     val previewYearSamples = remember {
         listOf(
@@ -213,6 +259,10 @@ internal fun WidgetPreviewBanner(
                 WidgetKind.SUN_PATH,
                 WidgetKind.SUN_MAP,
                 WidgetKind.WIND,
+                WidgetKind.CPU,
+                WidgetKind.RAM,
+                WidgetKind.STORAGE,
+                WidgetKind.BATTERY_TIME,
                 WidgetKind.WALLET,
                 WidgetKind.YEAR_PROGRESS,
                 WidgetKind.FLASHLIGHT,
@@ -251,7 +301,8 @@ internal fun WidgetPreviewBanner(
                 for (kind in kinds) {
                     val cardMod = if (kind == WidgetKind.TEXT ||
                         kind == WidgetKind.SUN_MAP ||
-                        kind == WidgetKind.YEAR_PROGRESS
+                        kind == WidgetKind.YEAR_PROGRESS ||
+                        kind == WidgetKind.BATTERY_TIME
                     ) {
                         Modifier.width(wideWidth).height(cardHeight)
                     } else {
@@ -291,6 +342,36 @@ internal fun WidgetPreviewBanner(
                                                 setPreviewTimeMs(previewYearSamples[previewYearIdx])
                                             }
                                         }
+                                        kind == WidgetKind.CPU -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewCpuIdx = (previewCpuIdx + 1) % PREVIEW_SYSTEM_PERCENT_SAMPLES.size
+                                                setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewCpuIdx])
+                                            }
+                                        }
+                                        kind == WidgetKind.RAM -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewRamIdx = (previewRamIdx + 1) % PREVIEW_SYSTEM_PERCENT_SAMPLES.size
+                                                setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewRamIdx])
+                                            }
+                                        }
+                                        kind == WidgetKind.STORAGE -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewStorageIdx =
+                                                    (previewStorageIdx + 1) % PREVIEW_SYSTEM_PERCENT_SAMPLES.size
+                                                setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewStorageIdx])
+                                            }
+                                        }
+                                        kind == WidgetKind.BATTERY_TIME -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewBatteryIdx =
+                                                    (previewBatteryIdx + 1) % PREVIEW_BATTERY_SAMPLES.size
+                                                setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -303,6 +384,14 @@ internal fun WidgetPreviewBanner(
                                         view.setWeather(PREVIEW_WEATHER_SAMPLES[previewWeatherIdx])
                                     kind == WidgetKind.YEAR_PROGRESS ->
                                         view.setPreviewTimeMs(previewYearSamples[previewYearIdx])
+                                    kind == WidgetKind.CPU ->
+                                        view.setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewCpuIdx])
+                                    kind == WidgetKind.RAM ->
+                                        view.setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewRamIdx])
+                                    kind == WidgetKind.STORAGE ->
+                                        view.setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewStorageIdx])
+                                    kind == WidgetKind.BATTERY_TIME ->
+                                        view.setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
                                 }
                             },
                             modifier = cardMod,

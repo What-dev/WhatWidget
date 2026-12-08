@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -68,9 +69,8 @@ internal class ContainerResizeHook(
     private val outsideTouchClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.cardcenter.touch.OutSideTouchHandler")
     private val cellCalcClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.WidgetCellSizeCalculator")
     private val cellSizeClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.data.CellSize")
-    private val clockConfigClass = type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.viewmodel.ClockWidgetConfigState")
 
-    // Pair (obfuscated Kotlin Pair, e.g. kswc.SF) resolved dynamically from WidgetsMorphology.getContainerSize().
+    // Pair (obfuscated Kotlin Pair, e.g. kswc.SF / B3.i) resolved dynamically from WidgetsMorphology.getContainerSize().
     private val getContainerSizeMethod: Method = morphologyClass.getMethod("getContainerSize")
     private val pairClass: Class<*> = getContainerSizeMethod.returnType
     private val pairCtor: Constructor<*> = pairClass.getConstructor(Any::class.java, Any::class.java)
@@ -82,37 +82,49 @@ internal class ContainerResizeHook(
 
     // StateFlow.getValue() resolved dynamically from WidgetsContainerViewModel.getWidgetsMorphology().
     private val getWidgetsMorphologyMethod: Method = viewModelClass.getMethod("getWidgetsMorphology")
-    private val getClockWidgetConfigMethod: Method = viewModelClass.getMethod("getClockWidgetConfig")
     private val getScaleFactorMethod: Method = viewModelClass.getMethod("getScaleFactor")
     private val sendIntentMethod: Method = viewModelClass.getMethod("sendIntent", intentClass)
     private val stateFlowGetValueMethod: Method = getWidgetsMorphologyMethod.returnType.getMethod("getValue")
 
-    private val getClockStyleMethod: Method = clockConfigClass.getMethod("getClockStyle")
+    // Dynamic ClockStyle adapter:
+    //  - ColorOS 17: ViewModel.getClockWidgetConfig() -> StateFlow<ClockWidgetConfigState> -> getClockStyle()
+    //  - OxygenOS 16: ViewModel.getClockStyle() -> StateFlow<ClockStyle> directly
+    private val getClockWidgetConfigMethod: Method? = runCatching {
+        viewModelClass.getMethod("getClockWidgetConfig")
+    }.getOrNull()
+    private val getDirectClockStyleFlowMethod: Method? = if (getClockWidgetConfigMethod == null) {
+        runCatching { viewModelClass.getMethod("getClockStyle") }.getOrNull()
+    } else {
+        null
+    }
+    private val clockConfigGetStyleMethod: Method? = if (getClockWidgetConfigMethod != null) {
+        runCatching {
+            type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.viewmodel.ClockWidgetConfigState")
+                .getMethod("getClockStyle")
+        }.getOrNull()
+    } else {
+        null
+    }
+    private val clockStyleMode: String = when {
+        getClockWidgetConfigMethod != null -> "configState"
+        getDirectClockStyleFlowMethod != null -> "direct"
+        else -> "fallback"
+    }
+
     private val morphologyIntentCtor: Constructor<*> = morphologyIntentClass.getConstructor(morphologyClass)
 
-    // WidgetsMorphology accessors + Kotlin data-class copy(...)
+    // WidgetsMorphology accessors + version-agnostic Kotlin data-class copy$default(...)
     private val getPositionLeft: Method = morphologyClass.getMethod("getPositionLeft")
     private val getPositionRight: Method = morphologyClass.getMethod("getPositionRight")
-    private val getPositionTop: Method = morphologyClass.getMethod("getPositionTop")
     private val getAutoCenter: Method = morphologyClass.getMethod("getWidgetsContainerAutoCenter")
     private val getCounter: Method = morphologyClass.getMethod("getCounter")
-    private val isToRight: Method = morphologyClass.getMethod("isToRight")
-    private val getForceMove: Method = morphologyClass.getMethod("getForceMove")
-    private val getAddWidgetBtnTranslationY: Method = morphologyClass.getMethod("getAddWidgetBtnTranslationY")
-    private val copyMorphologyMethod: Method = morphologyClass.getMethod(
-        "copy",
-        pairClass,
-        Int::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        String::class.java,
-        Boolean::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        pairClass,
-    )
+    private val copyMorphologyDefaultMethod: Method = morphologyClass.declaredMethods.firstOrNull { method ->
+        method.name == "copy\$default" &&
+            Modifier.isStatic(method.modifiers) &&
+            method.parameterCount >= 11
+    }?.apply { isAccessible = true }
+        ?: throw NoSuchMethodException("WidgetsMorphology.copy\$default not found")
+    private val morphologyFieldCount: Int = copyMorphologyDefaultMethod.parameterCount - 3
 
     // KeyguardStyleWidgetsImpl, WidgetsContainerController & OutSideTouchHandler fields
     private val implControllerField: Field = implClass.getDeclaredField("widgetsContainerController")
@@ -171,6 +183,11 @@ internal class ContainerResizeHook(
         } else if (host == WhatWidgetSpec.SYSTEM_UI) {
             observeSystemSettingsLive()
         }
+        Log.i(
+            TAG,
+            "ContainerResizeHook installed in $host " +
+                "(clockStyle=$clockStyleMode, morphologyFields=$morphologyFieldCount)",
+        )
     }
 
     fun close() {
@@ -273,13 +290,17 @@ internal class ContainerResizeHook(
     }
 
     /**
-     * `updateWidgetClockStyleAndPhaseState` can arrive AFTER the initial
+     * Clock-style change callbacks (`updateWidgetClockStyleAndPhaseState` on ColorOS 17,
+     * `clockPositionStyleChanged` on OxygenOS 16) can arrive AFTER the initial
      * `onStyleWidgetsMorphologyChanged` (while `clockStyle` was still `UNDEFINE`). Re-apply the
      * saved size for this instance as soon as the real `ClockStyle` becomes known.
      */
     private fun hookClockStyleChanged() {
-        runCatching {
-            val method = implClass.getDeclaredMethod("updateWidgetClockStyleAndPhaseState", Bundle::class.java)
+        var hookedAny = false
+        for (methodName in CLOCK_STYLE_CALLBACK_METHODS) {
+            val method = runCatching {
+                implClass.getDeclaredMethod(methodName, Bundle::class.java)
+            }.getOrNull() ?: continue
             hooks += module.hook(method).intercept { chain ->
                 val result = chain.proceed()
                 val impl = chain.thisObject
@@ -295,15 +316,19 @@ internal class ContainerResizeHook(
                 }
                 result
             }
-        }.onFailure {
-            module.log(Log.WARN, TAG, "ContainerResizeHook: could not hook updateWidgetClockStyleAndPhaseState", it)
+            hookedAny = true
+        }
+        if (!hookedAny) {
+            module.log(Log.WARN, TAG, "ContainerResizeHook: no clock-style callback found on KeyguardStyleWidgetsImpl")
         }
     }
 
     // ---- 2. Max row cap & immediate layout application -------------------------------------
 
     private fun hookMaxWidgetsRow() {
-        val method = controllerClass.getDeclaredMethod("getMaxWidgetsRowByClockStyle")
+        val method = runCatching {
+            controllerClass.getDeclaredMethod("getMaxWidgetsRowByClockStyle")
+        }.getOrNull() ?: return
         hooks += module.hook(method).intercept { chain ->
             val controller = chain.thisObject
             val vm = runCatching { controller?.let { ctrlViewModelField.get(it) } }.getOrNull()
@@ -319,34 +344,33 @@ internal class ContainerResizeHook(
     }
 
     /**
-     * Ensures `WidgetsContainerController.onSizeChanged(rows, cols, applyImmediately)` applies
-     * directly to `CustomLayoutManager` whenever our custom size override is active (instead of
-     * parking it indefinitely in `pendingLayoutContainerSize`).
+     * Ensures ColorOS 17's `WidgetsContainerController.onSizeChanged(rows, cols, applyImmediately)`
+     * applies directly to `CustomLayoutManager` whenever our custom size override is active
+     * (instead of parking it indefinitely in `pendingLayoutContainerSize`). Absent on OOS 16, where
+     * 2-arg `onSizeChanged(rows, cols)` already applies immediately.
      */
     private fun hookOnSizeChangedImmediate() {
-        runCatching {
-            val method = controllerClass.getDeclaredMethod(
+        val method = runCatching {
+            controllerClass.getDeclaredMethod(
                 "onSizeChanged",
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Boolean::class.javaPrimitiveType,
             )
-            hooks += module.hook(method).intercept { chain ->
-                val controller = chain.thisObject
-                val rows = chain.getArg(0) as Int
-                val cols = chain.getArg(1) as Int
-                val applyNow = chain.getArg(2) as Boolean
-                if (!applyNow && controller != null) {
-                    val vm = runCatching { ctrlViewModelField.get(controller) }.getOrNull()
-                    val saved = readEffectiveSavedSize(currentClockStyleName(vm))
-                    if (saved != null && saved.rows == rows && saved.cols == cols) {
-                        return@intercept chain.proceed(arrayOf<Any?>(rows, cols, true))
-                    }
+        }.getOrNull() ?: return
+        hooks += module.hook(method).intercept { chain ->
+            val controller = chain.thisObject
+            val rows = chain.getArg(0) as Int
+            val cols = chain.getArg(1) as Int
+            val applyNow = chain.getArg(2) as Boolean
+            if (!applyNow && controller != null) {
+                val vm = runCatching { ctrlViewModelField.get(controller) }.getOrNull()
+                val saved = readEffectiveSavedSize(currentClockStyleName(vm))
+                if (saved != null && saved.rows == rows && saved.cols == cols) {
+                    return@intercept chain.proceed(arrayOf<Any?>(rows, cols, true))
                 }
-                chain.proceed()
             }
-        }.onFailure {
-            module.log(Log.WARN, TAG, "ContainerResizeHook: could not hook onSizeChanged", it)
+            chain.proceed()
         }
     }
 
@@ -625,12 +649,8 @@ internal class ContainerResizeHook(
 
             val curLeft = getPositionLeft.invoke(currentMorphology) as Int
             val curRight = getPositionRight.invoke(currentMorphology) as Int
-            val curTop = getPositionTop.invoke(currentMorphology) as Int
             val curAutoCenter = getAutoCenter.invoke(currentMorphology) as Boolean
             val curCounter = getCounter.invoke(currentMorphology) as Int
-            val curToRight = isToRight.invoke(currentMorphology) as Boolean
-            val curForceMove = getForceMove.invoke(currentMorphology) as Boolean
-            val curBtnTransY = getAddWidgetBtnTranslationY.invoke(currentMorphology) as Int
             val curPair = getContainerSizeMethod.invoke(currentMorphology)
             val curCols = if (curPair != null) (pairSecondField.get(curPair) as? Number)?.toInt() ?: 2 else 2
 
@@ -652,25 +672,88 @@ internal class ContainerResizeHook(
             val nextCounter = if (curCounter >= Int.MAX_VALUE - 1) Int.MIN_VALUE else curCounter + 1
             val newSizePair = pairCtor.newInstance(targetRows, targetCols)
 
-            val updatedMorphology = copyMorphologyMethod.invoke(
-                currentMorphology,
-                newSizePair,
-                if (newPosLeft != Int.MIN_VALUE) newPosLeft else curLeft,
-                curRight,
-                curTop,
-                REASON_CONTAINER_SIZE_CHANGED,
-                newAutoCenter,
-                nextCounter,
-                curToRight,
-                curForceMove,
-                curBtnTransY,
-                newSizePair,
-            )
+            val updatedMorphology = invokeCopyMorphology(
+                currentMorphology = currentMorphology,
+                newSizePair = newSizePair,
+                newPosLeft = newPosLeft,
+                reason = REASON_CONTAINER_SIZE_CHANGED,
+                newAutoCenter = newAutoCenter,
+                nextCounter = nextCounter,
+            ) ?: return
             val intent = morphologyIntentCtor.newInstance(updatedMorphology)
             sendIntentMethod.invoke(vm, intent)
         }.onFailure {
             module.log(Log.WARN, TAG, "ContainerResizeHook: dispatchResize(${targetRows}x$targetCols) failed", it)
         }
+    }
+
+    /**
+     * Copies `WidgetsMorphology` via Kotlin's generated `copy$default(...)` using a bitmask so all
+     * version-specific fields (8 fields on OOS 16, 11 fields on ColorOS 17, or future additions)
+     * are preserved untouched while overriding only the fields needed for resize.
+     */
+    private fun invokeCopyMorphology(
+        currentMorphology: Any,
+        newSizePair: Any,
+        newPosLeft: Int,
+        reason: String,
+        newAutoCenter: Boolean,
+        nextCounter: Int,
+    ): Any? {
+        val paramTypes = copyMorphologyDefaultMethod.parameterTypes
+        val args = arrayOfNulls<Any?>(paramTypes.size)
+        args[0] = currentMorphology
+
+        for (i in 0 until morphologyFieldCount) {
+            args[i + 1] = defaultValueFor(paramTypes[i + 1])
+        }
+
+        // Start with all bits set (1 = keep existing field on `currentMorphology`).
+        var mask = if (morphologyFieldCount >= 31) -1 else (1 shl morphologyFieldCount) - 1
+
+        // Field 0: containerSize (Pair<Int, Int>)
+        args[1] = newSizePair
+        mask = mask and (1 shl 0).inv()
+
+        // Field 1: positionLeft (Int)
+        if (newPosLeft != Int.MIN_VALUE) {
+            args[2] = newPosLeft
+            mask = mask and (1 shl 1).inv()
+        }
+
+        // Field 4: morphologyChangeReason (String)
+        args[5] = reason
+        mask = mask and (1 shl 4).inv()
+
+        // Field 5: widgetsContainerAutoCenter (Boolean)
+        args[6] = newAutoCenter
+        mask = mask and (1 shl 5).inv()
+
+        // Field 6: counter (Int)
+        args[7] = nextCounter
+        mask = mask and (1 shl 6).inv()
+
+        // Field 10 (ColorOS 17+): originalContainerSize (Pair<Int, Int>)
+        if (morphologyFieldCount > 10 && paramTypes[11] == pairClass) {
+            args[11] = newSizePair
+            mask = mask and (1 shl 10).inv()
+        }
+
+        args[morphologyFieldCount + 1] = mask
+        args[morphologyFieldCount + 2] = null
+        return copyMorphologyDefaultMethod.invoke(null, *args)
+    }
+
+    private fun defaultValueFor(type: Class<*>): Any? = when (type) {
+        Int::class.javaPrimitiveType -> 0
+        Boolean::class.javaPrimitiveType -> false
+        Long::class.javaPrimitiveType -> 0L
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
+        Short::class.javaPrimitiveType -> 0.toShort()
+        Byte::class.javaPrimitiveType -> 0.toByte()
+        Char::class.javaPrimitiveType -> '\u0000'
+        else -> null
     }
 
     private fun computeRightAnchoredLeft(
@@ -705,10 +788,20 @@ internal class ContainerResizeHook(
     private fun currentClockStyleName(vm: Any?): String {
         if (vm != null) {
             runCatching {
-                val flow = getClockWidgetConfigMethod.invoke(vm) ?: return@runCatching
-                val state = stateFlowGetValueMethod.invoke(flow) ?: return@runCatching
-                val style = getClockStyleMethod.invoke(state) ?: return@runCatching
-                return style.toString()
+                // Path A (ColorOS 17): ViewModel.getClockWidgetConfig() -> StateFlow<ClockWidgetConfigState> -> getClockStyle()
+                getClockWidgetConfigMethod?.let { cfgMethod ->
+                    val flow = cfgMethod.invoke(vm) ?: return@runCatching
+                    val state = stateFlowGetValueMethod.invoke(flow) ?: return@runCatching
+                    val styleGetter = clockConfigGetStyleMethod ?: state.javaClass.getMethod("getClockStyle")
+                    val style = styleGetter.invoke(state) ?: return@runCatching
+                    return style.toString()
+                }
+                // Path B (OxygenOS 16): ViewModel.getClockStyle() -> StateFlow<ClockStyle> directly
+                getDirectClockStyleFlowMethod?.let { styleFlowMethod ->
+                    val flow = styleFlowMethod.invoke(vm) ?: return@runCatching
+                    val style = stateFlowGetValueMethod.invoke(flow) ?: return@runCatching
+                    return style.toString()
+                }
             }
         }
         return DEFAULT_CLOCK_STYLE
@@ -795,12 +888,13 @@ internal class ContainerResizeHook(
         private val screenLoc = IntArray(2)
 
         private val arcPath = Path()
+        private val arcRect = RectF()
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
             color = Color.argb(235, 255, 255, 255)
-            strokeWidth = 4f * density
+            strokeWidth = 4.5f * density
             setShadowLayer(3.5f * density, 0f, 1.5f * density, Color.argb(130, 0, 0, 0))
         }
 
@@ -811,9 +905,17 @@ internal class ContainerResizeHook(
             contentDescription = "Resize widget box"
         }
 
+        private fun resolveCornerRadiusPx(): Float {
+            val defaultR = HANDLE_CORNER_RADIUS_DP * density
+            val editBox = editBoxRef.get() ?: return defaultR
+            val minSide = minOf(editBox.width, editBox.height).toFloat()
+            if (minSide <= 0f) return defaultR
+            return defaultR.coerceIn(16f * density, minSide * 0.35f)
+        }
+
         /**
-         * Oversized on-screen hit test around the bottom-left corner (ignoring offscreen
-         * ViewPager preview cards whose corner lies outside the display bounds).
+         * Oversized on-screen hit test centered along the curved bottom-left corner arc
+         * (ignoring offscreen ViewPager preview cards whose corner lies outside display bounds).
          */
         fun hitsScreenPoint(rawX: Float, rawY: Float, explicitScale: Float? = null): Boolean {
             if (visibility != VISIBLE || !isShown || width <= 0 || height <= 0) return false
@@ -824,8 +926,9 @@ internal class ContainerResizeHook(
                     .coerceAtLeast(0.25f)
             }
             getLocationOnScreen(screenLoc)
-            val cornerX = screenLoc[0] + width * scale * 0.5f - HANDLE_HIT_OUTWARD_BIAS_DP * density
-            val cornerY = screenLoc[1] + height * scale * 0.5f + HANDLE_HIT_OUTWARD_BIAS_DP * density
+            val curveInset = resolveCornerRadiusPx() * 0.293f * scale
+            val cornerX = screenLoc[0] + width * scale * 0.5f + curveInset - HANDLE_HIT_OUTWARD_BIAS_DP * density
+            val cornerY = screenLoc[1] + height * scale * 0.5f - curveInset + HANDLE_HIT_OUTWARD_BIAS_DP * density
             val dm = context.resources.displayMetrics
             if (cornerX < -HANDLE_SCREEN_HIT_RADIUS_DP * density ||
                 cornerX > dm.widthPixels + HANDLE_SCREEN_HIT_RADIUS_DP * density ||
@@ -842,18 +945,20 @@ internal class ContainerResizeHook(
             super.onDraw(canvas)
             val cx = width * 0.5f
             val cy = height * 0.5f
-            val arm = 13f * density
-            val cornerRadius = 7.5f * density
+            val r = resolveCornerRadiusPx()
+            val lead = 2.5f * density
 
-            strokePaint.strokeWidth = (if (isDragging) 5f else 4f) * density
+            strokePaint.strokeWidth = (if (isDragging) 5.5f else 4.5f) * density
             strokePaint.color = if (isDragging) Color.WHITE else Color.argb(235, 255, 255, 255)
 
-            // Crisp bottom-left corner L-arc hugging the edit box's bottom-left corner.
+            // Smooth circular quarter-arc wrapping the rounded bottom-left corner of EditBoxView,
+            // matching ColorOS's native clock resize corner handle.
+            arcRect.set(cx, cy - 2f * r, cx + 2f * r, cy)
             arcPath.reset()
-            arcPath.moveTo(cx, cy - arm)
-            arcPath.lineTo(cx, cy - cornerRadius)
-            arcPath.quadTo(cx, cy, cx + cornerRadius, cy)
-            arcPath.lineTo(cx + arm, cy)
+            arcPath.moveTo(cx, cy - r - lead)
+            arcPath.lineTo(cx, cy - r)
+            arcPath.arcTo(arcRect, 180f, -90f, false)
+            arcPath.lineTo(cx + r + lead, cy)
             canvas.drawPath(arcPath, strokePaint)
         }
 
@@ -1006,7 +1111,13 @@ internal class ContainerResizeHook(
             "changeForInitializeWithSmallClock",
         )
 
-        const val HANDLE_VIEW_DP = 88f
+        val CLOCK_STYLE_CALLBACK_METHODS = listOf(
+            "updateWidgetClockStyleAndPhaseState", // ColorOS 17
+            "clockPositionStyleChanged",           // OxygenOS 16
+        )
+
+        const val HANDLE_VIEW_DP = 96f
+        const val HANDLE_CORNER_RADIUS_DP = 24f
         const val HANDLE_SCREEN_HIT_RADIUS_DP = 52f
         const val HANDLE_HIT_OUTWARD_BIAS_DP = 8f
     }

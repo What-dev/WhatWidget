@@ -11,6 +11,7 @@ WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, 
 - **Flexible Appearance (Global + Per-Widget + All Other Widgets)**:
   - Choose **Stock ColorOS Glass** (dynamic wallpaper tint + contour glow), **Pure Frosted Blur**, or **Solid Color** (with RGBA picker).
   - Switch between **Default** squircle and **Circle / Pill** card shapes globally, per widget, or across stock & third-party lock screen widgets.
+- **Resizable Lock Screen Widget Container**: Drag the corner handle in **Wallpapers & Style** or set custom per-clock (or **All Clocks**) grid dimensions (`1×1` up to `6×6`) from the **General** tab *(ColorOS 17)*.
 - **Lock Screen Press & Hold Menu**: Press and hold empty space on the lock screen to open ColorOS's native tap-and-hold popup menu right where you pressed, unlock via fingerprint/PIN, and jump straight to **Home screen & Style** settings.
 - **In-App Update Checker**: Automatically checks GitHub Releases on launch and notifies you when a new version is available, with one-tap download & standard Android package installation from the **About** tab.
 - **Live Interactive Previews**: Tap any widget in the preview banner to cycle live sample states (day/night, wind speeds, temperatures, torch levels).

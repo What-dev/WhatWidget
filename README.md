@@ -14,7 +14,8 @@ WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, 
 - **Resizable Lock Screen Widget Container**: Drag the corner handle in **Wallpapers & Style** or set custom per-clock (or **All Clocks**) grid dimensions (`1×1` up to `6×6`) from the **General** tab *(ColorOS 17)*.
 - **Lock Screen Press & Hold Menu**: Press and hold empty space on the lock screen to open ColorOS's native tap-and-hold popup menu right where you pressed, unlock via fingerprint/PIN, and jump straight to **Home screen & Style** settings.
 - **In-App Update Checker**: Automatically checks GitHub Releases on launch and notifies you when a new version is available, with one-tap download & standard Android package installation from the **About** tab.
-- **Live Interactive Previews**: Tap any widget in the preview banner to cycle live sample states (day/night, wind speeds, temperatures, torch levels).
+- **Live Interactive Previews**: Tap any widget in the preview banner to cycle live sample states (day/night, wind speeds, temperatures, CPU/RAM/storage load, battery charging/remaining, torch levels).
+- **Floating Quick-Restart Menu**: Expandable top-right restart button (with root) to quickly restart **System UI** or **Wallpapers & Style** after changing hooks or layouts.
 
 ## Requirements
 
@@ -27,7 +28,7 @@ WhatWidget includes custom lock screen widgets for weather, sun tracking, wind, 
 1. Download and install the APK from [Releases](https://github.com/What-dev/WhatWidget/releases).
 2. (Optional) Give WhatWidget root access via your Root Manager for SystemUI restart button functionality
 3. Open **LSPosed**, enable **WhatWidget**, and check **System UI** (`com.android.systemui`) and **Wallpapers & Style** (`com.oplus.wallpapers`) in its scope.
-4. Reboot (or use **Restart System UI** in the General tab).
+4. Reboot (or use the top-right **Restart** button to restart **System UI** / **Wallpapers & Style**).
 5. Long-press the lock screen → **Home screen & Style** → tap the widget area → open **WhatWidget** and add any widget.
 
 ## Build from Source

@@ -3456,8 +3456,11 @@ private class BatteryTimeView(
         val barColor = resolveBarColor(snap, fgColor)
         val trackColor = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.24f)
 
+        val subText = if (showSubtitle) buildSubtitleText(snap) else ""
+        val hasSubtitle = subText.isNotEmpty()
+
         // Header row: [Battery/Lightning Icon] + Hero Time Remaining (left) | Battery % (right).
-        val headerTop = h * if (showSubtitle) 0.13f else 0.18f
+        val headerTop = h * if (hasSubtitle) 0.13f else 0.18f
         timePaint.color = fgColor
         timePaint.textSize = h * 0.215f
         val heroFm = timePaint.fontMetrics
@@ -3505,8 +3508,7 @@ private class BatteryTimeView(
         canvas.drawText(primaryText, timeStartX, textBaseline, timePaint)
 
         // Optional status subtitle row ("Remaining" / "Until full" / "Fully charged").
-        if (showSubtitle) {
-            val subText = buildSubtitleText(snap)
+        if (hasSubtitle) {
             subtitlePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.70f)
             subtitlePaint.textSize = h * 0.125f
             val maxSubW = right - padX
@@ -3520,7 +3522,7 @@ private class BatteryTimeView(
         }
 
         // Bottom capsule battery level bar.
-        val barCenterY = h * if (showSubtitle) 0.76f else 0.69f
+        val barCenterY = h * if (hasSubtitle) 0.76f else 0.69f
         val barHeight = h * 0.165f
         val barRadius = barHeight * 0.5f
         val barTop = barCenterY - barRadius
@@ -3559,11 +3561,13 @@ private class BatteryTimeView(
         if (snap.isFull) return "Full"
         if (snap.isCharging) {
             val ms = snap.remainingMs
-            return if (ms != null && ms > 0L) {
-                val dur = formatDuration(ms, timeFormat)
-                if (showSubtitle) dur else "$dur to full"
-            } else {
-                "Charging"
+            return when {
+                ms != null && ms > 0L -> {
+                    val dur = formatDuration(ms, timeFormat)
+                    if (showSubtitle) dur else "$dur to full"
+                }
+                snap.isSlowCharging -> "Slow charging"
+                else -> "Charging"
             }
         }
         val ms = snap.remainingMs
@@ -3580,10 +3584,10 @@ private class BatteryTimeView(
         if (snap == null) return "Battery"
         if (snap.isFull) return "Fully charged"
         if (snap.isCharging) {
-            return if (snap.remainingMs != null && snap.remainingMs > 0L) {
-                "Until full"
-            } else {
-                "Estimating charge time…"
+            return when {
+                snap.remainingMs != null && snap.remainingMs > 0L -> "Until full"
+                snap.isSlowCharging -> ""
+                else -> "Estimating charge time…"
             }
         }
         return when {

@@ -326,9 +326,9 @@ internal class WidgetBridge(
 
     private fun openBatterySettings() {
         val launcher = activityLauncher ?: return
-        val powerIntent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
-        if (hostContext.packageManager.resolveActivity(powerIntent, 0) != null) {
-            launcher.launch(powerIntent)
+        val colorOsBatteryIntent = Intent("com.oplus.action.powermanager").setPackage("com.oplus.battery")
+        if (hostContext.packageManager.resolveActivity(colorOsBatteryIntent, 0) != null) {
+            launcher.launch(colorOsBatteryIntent)
             return
         }
         if (launcher.launchPackage(
@@ -336,6 +336,11 @@ internal class WidgetBridge(
                 "com.coloros.oppoguardelf",
             )
         ) {
+            return
+        }
+        val powerIntent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+        if (hostContext.packageManager.resolveActivity(powerIntent, 0) != null) {
+            launcher.launch(powerIntent)
             return
         }
         launcher.launch(Intent(Settings.ACTION_SETTINGS))

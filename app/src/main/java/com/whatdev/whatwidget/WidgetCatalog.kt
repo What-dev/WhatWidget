@@ -362,6 +362,8 @@ data class BatterySnapshot(
     val isPowerSave: Boolean = false,
     /** Phone-calculated discharge time remaining (unplugged) or charge time until full (charging), in ms. */
     val remainingMs: Long? = null,
+    /** True when plugged in for >=60s with no measurable net charge gain or system estimate. */
+    val isSlowCharging: Boolean = false,
     /** True only when the current process lacks BATTERY_STATS permission for discharge estimates. */
     val permissionDenied: Boolean = false,
 )

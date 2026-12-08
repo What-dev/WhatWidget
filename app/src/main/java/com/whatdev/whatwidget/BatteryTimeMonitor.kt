@@ -10,10 +10,13 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import java.io.Closeable
+import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -26,6 +29,12 @@ import kotlin.math.roundToInt
  */
 internal object BatteryTimeMonitor {
     private const val REFRESH_INTERVAL_MS = 60_000L
+    private const val CHARGING_SETTLE_POLL_MS = 15_000L
+    private const val ROLLING_WINDOW_MS = 180_000L
+    private const val COUNTER_SETTLE_MS = 15_000L
+    private const val CURRENT_FALLBACK_DELAY_MS = 30_000L
+    private const val SLOW_CHARGING_THRESHOLD_MS = 60_000L
+    private const val MAX_CHARGE_ESTIMATE_MS = 12 * 3_600_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<(BatterySnapshot) -> Unit>()
@@ -55,8 +64,21 @@ internal object BatteryTimeMonitor {
     private var isEnhancedEnabledMethod: Method? = null
     private var getEstimateMethod: Method? = null
 
+    // Live charging-session tracking (rolling 3-min window when OS computeChargeTimeRemaining() returns -1)
+    private data class ChargeSample(
+        val elapsedMs: Long,
+        val counterUah: Long,
+        val levelPercent: Int,
+    )
+
+    private var chargeSessionPlugged = 0
+    private var chargeSessionStartMs = 0L
+    private val chargeSamples = ArrayDeque<ChargeSample>()
+    private var cachedChargeFullUah = 0L
+
     private data class EstimateQueryResult(
         val millis: Long?,
+        val slowCharging: Boolean = false,
         val denied: Boolean = false,
     )
 
@@ -74,10 +96,15 @@ internal object BatteryTimeMonitor {
             val ctx = appContext ?: return
             val snapshot = readSnapshot(ctx)
             publishSnapshot(snapshot)
+            val nextDelay = if (snapshot.isCharging && snapshot.remainingMs == null && !snapshot.isSlowCharging) {
+                CHARGING_SETTLE_POLL_MS
+            } else {
+                REFRESH_INTERVAL_MS
+            }
             synchronized(lock) {
                 if (polling && listeners.isNotEmpty()) {
                     workerHandler?.removeCallbacks(this)
-                    workerHandler?.postDelayed(this, REFRESH_INTERVAL_MS)
+                    workerHandler?.postDelayed(this, nextDelay)
                 } else {
                     polling = false
                 }
@@ -206,9 +233,15 @@ internal object BatteryTimeMonitor {
         val isPowerSave = runCatching { pm?.isPowerSaveMode == true }.getOrDefault(false)
 
         val estimate = when {
-            isFull -> EstimateQueryResult(millis = null, denied = false)
-            isCharging -> queryChargeRemainingMs(context, bm)
-            else -> queryDischargeRemainingMs(context)
+            isFull -> {
+                resetChargeSession()
+                EstimateQueryResult(millis = null, denied = false)
+            }
+            isCharging -> queryChargeRemainingMs(context, bm, levelPercent, plugged)
+            else -> {
+                resetChargeSession()
+                queryDischargeRemainingMs(context)
+            }
         }
 
         return BatterySnapshot(
@@ -218,11 +251,17 @@ internal object BatteryTimeMonitor {
             isFull = isFull,
             isPowerSave = isPowerSave,
             remainingMs = estimate.millis,
+            isSlowCharging = estimate.slowCharging,
             permissionDenied = estimate.denied,
         )
     }
 
-    private fun queryChargeRemainingMs(context: Context, bm: BatteryManager?): EstimateQueryResult {
+    private fun queryChargeRemainingMs(
+        context: Context,
+        bm: BatteryManager?,
+        levelPercent: Int,
+        plugged: Int,
+    ): EstimateQueryResult {
         // 1. Public BatteryManager API (works across all apps & system processes).
         val publicChargeMs = runCatching { bm?.computeChargeTimeRemaining() }.getOrNull()
         if (publicChargeMs != null && publicChargeMs > 0L) {
@@ -241,7 +280,141 @@ internal object BatteryTimeMonitor {
             return usageRes
         }
 
-        return EstimateQueryResult(millis = null, denied = false)
+        // 4. Rolling-window live charge-rate fallback (ColorOS / SuperVOOC often returns -1 from AOSP BatteryStats).
+        return estimateLiveChargeRemainingMs(bm, levelPercent, plugged)
+    }
+
+    private fun resetChargeSession() {
+        chargeSessionPlugged = 0
+        chargeSessionStartMs = 0L
+        chargeSamples.clear()
+    }
+
+    private fun estimateLiveChargeRemainingMs(
+        bm: BatteryManager?,
+        levelPercent: Int,
+        plugged: Int,
+    ): EstimateQueryResult {
+        if (levelPercent >= 100) return EstimateQueryResult(millis = null)
+        val nowMs = SystemClock.elapsedRealtime()
+        val counterUah = readChargeCounterUah(bm)
+        val fullUah = resolveFullCapacityUah(counterUah, levelPercent)
+
+        // Start a fresh session when newly plugged in or when plug type switches (e.g. USB <-> AC/SuperVOOC).
+        if (chargeSessionStartMs == 0L || chargeSessionPlugged != plugged) {
+            chargeSessionPlugged = plugged
+            chargeSessionStartMs = nowMs
+            chargeSamples.clear()
+        }
+
+        // If battery counter or level actually dropped while plugged in, discard stale window samples.
+        val lastSample = chargeSamples.lastOrNull()
+        if (lastSample != null && (
+                (counterUah > 0L && lastSample.counterUah > 0L && counterUah < lastSample.counterUah) ||
+                    levelPercent < lastSample.levelPercent
+                )
+        ) {
+            chargeSamples.clear()
+        }
+
+        // Append sample (throttle to at most once every 3s so the rolling deque stays compact).
+        if (lastSample == null || nowMs - lastSample.elapsedMs >= 3_000L ||
+            counterUah != lastSample.counterUah || levelPercent != lastSample.levelPercent
+        ) {
+            chargeSamples.addLast(ChargeSample(nowMs, counterUah, levelPercent))
+        }
+
+        // Evict samples older than the 3-minute rolling window (keep at least 1 anchor if needed).
+        while (chargeSamples.size > 2 && nowMs - chargeSamples.first().elapsedMs > ROLLING_WINDOW_MS) {
+            chargeSamples.removeFirst()
+        }
+
+        val sessionElapsedMs = nowMs - chargeSessionStartMs
+        val oldest = chargeSamples.firstOrNull()
+        val windowMs = if (oldest != null) nowMs - oldest.elapsedMs else 0L
+        val remainingUah = if (fullUah > 0L && counterUah > 0L && fullUah > counterUah) {
+            fullUah - counterUah
+        } else {
+            0L
+        }
+
+        // Tier A: Rolling 3-minute charge_counter delta (>= 15s handshake settle and >= 10 mAh gained).
+        if (oldest != null && windowMs >= COUNTER_SETTLE_MS &&
+            counterUah > 0L && oldest.counterUah > 0L && remainingUah > 0L
+        ) {
+            val gainedUah = counterUah - oldest.counterUah
+            if (gainedUah >= 10_000L) {
+                val estMs = ((remainingUah.toDouble() / gainedUah.toDouble()) * windowMs.toDouble()).toLong()
+                return EstimateQueryResult(millis = estMs.coerceIn(60_000L, MAX_CHARGE_ESTIMATE_MS))
+            }
+        }
+
+        // Tier B: Rolling percentage-level delta (>= 30s and >= 1% gained).
+        if (oldest != null && windowMs >= CURRENT_FALLBACK_DELAY_MS && levelPercent > oldest.levelPercent) {
+            val gainedPct = levelPercent - oldest.levelPercent
+            val remainingPct = (100 - levelPercent).coerceAtLeast(1)
+            val estMs = ((remainingPct.toDouble() / gainedPct.toDouble()) * windowMs.toDouble()).toLong()
+            return EstimateQueryResult(millis = estMs.coerceIn(60_000L, MAX_CHARGE_ESTIMATE_MS))
+        }
+
+        // Tier C: Delayed current_avg fallback (only after >= 30s so fast-charge handshakes settle first).
+        if (sessionElapsedMs >= CURRENT_FALLBACK_DELAY_MS && remainingUah > 0L) {
+            val currentMa = readChargingCurrentMa(bm)
+            if (currentMa != null && currentMa >= 150.0) {
+                val remainingMah = remainingUah.toDouble() / 1000.0
+                val estMs = ((remainingMah / currentMa) * 3_600_000.0).toLong()
+                return EstimateQueryResult(millis = estMs.coerceIn(60_000L, MAX_CHARGE_ESTIMATE_MS))
+            }
+        }
+
+        // After >= 60s plugged in with no measurable charge gain, report Slow charging.
+        return EstimateQueryResult(
+            millis = null,
+            slowCharging = sessionElapsedMs >= SLOW_CHARGING_THRESHOLD_MS,
+        )
+    }
+
+    private fun readChargeCounterUah(bm: BatteryManager?): Long {
+        val prop = runCatching {
+            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.toLong() ?: 0L
+        }.getOrDefault(0L)
+        if (prop > 0L) return prop
+        return readSysfsLong("/sys/class/power_supply/battery/charge_counter") ?: 0L
+    }
+
+    private fun resolveFullCapacityUah(counterUah: Long, levelPercent: Int): Long {
+        if (cachedChargeFullUah <= 0L) {
+            cachedChargeFullUah = readSysfsLong("/sys/class/power_supply/battery/charge_full")
+                ?: readSysfsLong("/sys/class/power_supply/battery/charge_full_design")
+                ?: 0L
+        }
+        if (cachedChargeFullUah > 0L) return cachedChargeFullUah
+        if (counterUah > 0L && levelPercent in 5..99) {
+            return (counterUah * 100L) / levelPercent.toLong()
+        }
+        return 0L
+    }
+
+    private fun readChargingCurrentMa(bm: BatteryManager?): Double? {
+        val raw = runCatching {
+            val avg = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) ?: 0
+            if (avg != 0 && avg != Int.MIN_VALUE) {
+                avg
+            } else {
+                val now = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
+                if (now != Int.MIN_VALUE) now else 0
+            }
+        }.getOrDefault(0)
+        val absVal = abs(raw.toLong())
+        if (absVal == 0L) return null
+        // Some HALs report µA (e.g. 2,500,000), while Oplus kernels often report mA directly (e.g. 2,500).
+        return if (absVal > 25_000L) absVal.toDouble() / 1000.0 else absVal.toDouble()
+    }
+
+    private fun readSysfsLong(path: String): Long? = try {
+        File(path).bufferedReader().use { it.readLine()?.trim()?.toLongOrNull() }?.takeIf { it > 0L }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun queryDischargeRemainingMs(context: Context): EstimateQueryResult {

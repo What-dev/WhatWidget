@@ -2,6 +2,8 @@
 
 Custom lock screen widgets and enhancements for **ColorOS & OxygenOS 16 / 17** (Android 16–17), powered by LSPosed (`libxposed` API 102).
 
+> [!WARNING] Instantweb Service Framework Required!! Download from APKMirror if you do not have.
+
 ## Features
 
 - **Custom Lock Screen Widgets** — Weather, sun, wind, system info, battery, progress, and quick utility widgets rendered with native ColorOS glass. **[View Widgets List →](WIDGETS.md)**

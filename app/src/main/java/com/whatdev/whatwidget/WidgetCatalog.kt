@@ -75,7 +75,10 @@ enum class WidgetKind(
     STORAGE(0x57485752, "storage", WhatWidgetSpec.SIZE_1X1, "Storage"),
 
     /** 2x1 Battery time remaining & charge-time complication ("WHW\x53"). */
-    BATTERY_TIME(0x57485753, "battery_time", WhatWidgetSpec.SIZE_2X1, "Battery Time");
+    BATTERY_TIME(0x57485753, "battery_time", WhatWidgetSpec.SIZE_2X1, "Battery Time"),
+
+    /** 1x1 collapsible brightness control widget expanding to a 1x2 / 2x1 Control Center slider ("WHW\x54"). */
+    BRIGHTNESS(0x57485754, "brightness", WhatWidgetSpec.SIZE_1X1, "Brightness");
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
@@ -224,6 +227,27 @@ enum class BatteryBarColorMode(val key: String, val label: String) {
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: BATTERY_LEVEL
+    }
+}
+
+enum class BrightnessExpandDirection(val key: String, val label: String) {
+    /** Automatically expands into open space (up at top, down at bottom, left/right in middle). */
+    AUTO("auto", "Auto"),
+
+    /** Always expand downward into a vertical 1×2 slider. */
+    DOWN("down", "Down"),
+
+    /** Always expand upward into a vertical 1×2 slider. */
+    UP("up", "Up"),
+
+    /** Always expand leftward into a horizontal 2×1 slider. */
+    LEFT("left", "Left"),
+
+    /** Always expand rightward into a horizontal 2×1 slider. */
+    RIGHT("right", "Right");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
     }
 }
 
@@ -478,6 +502,8 @@ data class WhatWidgetSettings(
     val batteryShowSubtitle: Boolean = true,
     val batteryBarColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL,
     val batteryBarCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val brightnessExpandDirection: BrightnessExpandDirection = BrightnessExpandDirection.AUTO,
+    val brightnessAutoCollapse: Boolean = true,
     val lockScreenLongPressMenu: Boolean = true,
     val containerSizes: Map<String, GridSize> = emptyMap(),
     val containerSizesUpdatedAt: Long = 0L,
@@ -544,6 +570,8 @@ data class WhatWidgetSettings(
         editor.putBoolean(KEY_BATTERY_SHOW_SUBTITLE, batteryShowSubtitle)
         editor.putString(KEY_BATTERY_BAR_COLOR_MODE, batteryBarColorMode.key)
         editor.putInt(KEY_BATTERY_BAR_CUSTOM_COLOR, batteryBarCustomColor)
+        editor.putString(KEY_BRIGHTNESS_EXPAND_DIR, brightnessExpandDirection.key)
+        editor.putBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, brightnessAutoCollapse)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
         editor.putString(KEY_CONTAINER_SIZES, encodeContainerSizes(containerSizes))
         editor.putLong(KEY_CONTAINER_SIZES_TS, containerSizesUpdatedAt)
@@ -611,6 +639,8 @@ data class WhatWidgetSettings(
         const val KEY_BATTERY_SHOW_SUBTITLE = "battery_show_subtitle"
         const val KEY_BATTERY_BAR_COLOR_MODE = "battery_bar_color_mode"
         const val KEY_BATTERY_BAR_CUSTOM_COLOR = "battery_bar_custom_color"
+        const val KEY_BRIGHTNESS_EXPAND_DIR = "brightness_expand_direction"
+        const val KEY_BRIGHTNESS_AUTO_COLLAPSE = "brightness_auto_collapse"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
         const val KEY_CONTAINER_SIZES = "widget_container_sizes"
         const val KEY_CONTAINER_SIZES_TS = "widget_container_sizes_ts"
@@ -728,6 +758,8 @@ data class WhatWidgetSettings(
                     batteryShowSubtitle = prefs.getBoolean(KEY_BATTERY_SHOW_SUBTITLE, true),
                     batteryBarColorMode = BatteryBarColorMode.of(prefs.getString(KEY_BATTERY_BAR_COLOR_MODE, null)),
                     batteryBarCustomColor = prefs.getInt(KEY_BATTERY_BAR_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    brightnessExpandDirection = BrightnessExpandDirection.of(prefs.getString(KEY_BRIGHTNESS_EXPAND_DIR, null)),
+                    brightnessAutoCollapse = prefs.getBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, true),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
                     containerSizes = decodeContainerSizes(prefs.getString(KEY_CONTAINER_SIZES, null)),
                     containerSizesUpdatedAt = prefs.getLong(KEY_CONTAINER_SIZES_TS, 0L),

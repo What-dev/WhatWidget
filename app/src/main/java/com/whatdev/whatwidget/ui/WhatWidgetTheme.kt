@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.whatdev.whatwidget.BackgroundMode
 import com.whatdev.whatwidget.BatterySnapshot
+import com.whatdev.whatwidget.BrightnessSliderView
+import com.whatdev.whatwidget.CardShape
 import com.whatdev.whatwidget.WeatherCondition
 import com.whatdev.whatwidget.WeatherSnapshot
 import com.whatdev.whatwidget.WhatWidgetCardView
@@ -240,6 +244,7 @@ internal fun WidgetPreviewBanner(
     var previewRamIdx by remember { mutableIntStateOf(0) }
     var previewStorageIdx by remember { mutableIntStateOf(0) }
     var previewBatteryIdx by remember { mutableIntStateOf(0) }
+    var previewBrightness by remember { mutableFloatStateOf(0.65f) }
 
     val previewYearSamples = remember {
         listOf(
@@ -266,6 +271,7 @@ internal fun WidgetPreviewBanner(
                 WidgetKind.WALLET,
                 WidgetKind.YEAR_PROGRESS,
                 WidgetKind.FLASHLIGHT,
+                WidgetKind.BRIGHTNESS,
                 WidgetKind.TEXT,
             )
         }
@@ -372,6 +378,17 @@ internal fun WidgetPreviewBanner(
                                                 setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
                                             }
                                         }
+                                        kind == WidgetKind.BRIGHTNESS -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewBrightness = when {
+                                                    previewBrightness < 0.30f -> 0.65f
+                                                    previewBrightness < 0.80f -> 1.00f
+                                                    else -> 0.20f
+                                                }
+                                                setBrightness(previewBrightness)
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -392,10 +409,48 @@ internal fun WidgetPreviewBanner(
                                         view.setPreviewPercent(PREVIEW_SYSTEM_PERCENT_SAMPLES[previewStorageIdx])
                                     kind == WidgetKind.BATTERY_TIME ->
                                         view.setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
+                                    kind == WidgetKind.BRIGHTNESS ->
+                                        view.setBrightness(previewBrightness)
                                 }
                             },
                             modifier = cardMod,
                         )
+                    }
+                    // In focused Brightness preview, also show the draggable expanded slider right beside the 1×1 icon.
+                    if (focused && kind == WidgetKind.BRIGHTNESS) {
+                        val appearance = settings.effectiveAppearance(WidgetKind.BRIGHTNESS)
+                        val sliderShape = if (appearance.shape == CardShape.PILL) {
+                            androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
+                        } else {
+                            SquircleShape(24.dp)
+                        }
+                        val bgTint = if (appearance.backgroundMode == BackgroundMode.SOLID) {
+                            Color(appearance.solidBackgroundColor)
+                        } else {
+                            Color(0x52FFFFFF)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(wideWidth)
+                                .height(cardHeight)
+                                .clip(sliderShape)
+                                .background(bgTint),
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    BrightnessSliderView(ctx, isHorizontal = true).apply {
+                                        onBrightnessDrag = { previewBrightness = it }
+                                        onBrightnessCommit = { previewBrightness = it }
+                                    }
+                                },
+                                update = { slider ->
+                                    val fg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
+                                    slider.setCustomForeground(fg)
+                                    slider.setBrightness(previewBrightness)
+                                },
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                     }
                 }
             }

@@ -71,6 +71,7 @@ class WhatWidgetCardView(
     private val yearProgressView: YearProgressView?
     private val systemGaugeView: SystemGaugeView?
     private val batteryTimeView: BatteryTimeView?
+    private val brightnessView: BrightnessGlyphView?
     private var state = WhatWidgetSettings.read(preferences)
     private var materialLayer: View? = null
     private var backgroundAttempts = 0
@@ -115,6 +116,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 flashlightView = FlashlightGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -132,6 +134,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 walletView = WalletGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -149,6 +152,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 textView = TextView(context).apply {
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -173,6 +177,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 temperatureView = TemperatureGaugeView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -190,6 +195,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 windView = WindSpeedView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -207,6 +213,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 sunPathView = SunPathView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -224,6 +231,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 sunMapView = SunMapView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -241,6 +249,7 @@ class WhatWidgetCardView(
                 sunMapView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                brightnessView = null
                 yearProgressView = YearProgressView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -261,6 +270,7 @@ class WhatWidgetCardView(
                 sunMapView = null
                 yearProgressView = null
                 batteryTimeView = null
+                brightnessView = null
                 systemGaugeView = SystemGaugeView(context, kind, isAod) { pct ->
                     contentDescription = if (pct != null) "${kind.label} $pct%" else kind.label
                 }.also { view ->
@@ -280,9 +290,28 @@ class WhatWidgetCardView(
                 sunMapView = null
                 yearProgressView = null
                 systemGaugeView = null
+                brightnessView = null
                 batteryTimeView = BatteryTimeView(context, isAod) { description ->
                     contentDescription = description
                 }.also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+
+            WidgetKind.BRIGHTNESS -> {
+                textView = null
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
+                brightnessView = BrightnessGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
@@ -329,6 +358,15 @@ class WhatWidgetCardView(
     /** Sets an optional preview snapshot override (`null` = live device battery) for Battery Time. */
     fun setPreviewBattery(snapshot: BatterySnapshot?) {
         batteryTimeView?.setPreviewBattery(snapshot)
+    }
+
+    /** Updates the brightness fraction (`0f..1f`) rendered as the sun core infill on the 1×1 widget. */
+    fun setBrightness(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        brightnessView?.setBrightness(clamped)
+        if (kind == WidgetKind.BRIGHTNESS) {
+            contentDescription = "${kind.label}, ${(clamped * 100f).roundToInt()}%"
+        }
     }
 
     /** Updates the live weather data rendered by the 1×1 Temperature and Wind complications. */
@@ -496,6 +534,7 @@ class WhatWidgetCardView(
             barColorMode = state.batteryBarColorMode,
             barCustomColor = state.batteryBarCustomColor,
         )
+        brightnessView?.setCustomForeground(customColor)
     }
 
     private fun applyText() {
@@ -3677,5 +3716,289 @@ private class BatteryTimeView(
             }
             return if (mins == 0L) "${totalHours}h" else "${totalHours}h ${mins}m"
         }
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 Brightness complication ([WidgetKind.BRIGHTNESS]) when collapsed:
+ * crisp sun outline (stroked center circle + 8 rounded rays) with vertical bottom-to-top infill
+ * inside the sun's core proportional to the current screen brightness (`0f..1f`).
+ */
+private class BrightnessGlyphView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var brightness: Float = 0.65f
+    private var customForeground: Int? = null
+
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val coreClipPath = Path()
+
+    fun setBrightness(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (abs(brightness - clamped) < 0.002f) return
+        brightness = clamped
+        invalidate()
+    }
+
+    fun setCustomForeground(color: Int?) {
+        if (customForeground == color) return
+        customForeground = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+
+        val coreR = side * 0.165f
+        val ringStroke = side * 0.048f
+        val innerR = (coreR - ringStroke * 0.35f).coerceAtLeast(1f)
+
+        // Vertical bottom-to-top brightness infill clipped inside the sun's center circle.
+        if (brightness > 0.005f) {
+            fillPaint.color = fgColor
+            val fillTop = (cy + innerR) - (2f * innerR * brightness)
+            coreClipPath.reset()
+            coreClipPath.addCircle(cx, cy, innerR, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(coreClipPath)
+            canvas.drawRect(cx - innerR, fillTop, cx + innerR, cy + innerR, fillPaint)
+            canvas.restore()
+        }
+
+        // Crisp sun outline circle.
+        strokePaint.color = fgColor
+        strokePaint.strokeWidth = ringStroke
+        canvas.drawCircle(cx, cy, coreR, strokePaint)
+
+        // 8 evenly spaced rounded rays around the sun.
+        strokePaint.strokeWidth = side * 0.050f
+        val rayInner = side * 0.255f
+        val rayOuter = side * 0.345f
+        for (i in 0 until 8) {
+            val rad = Math.toRadians(i * 45.0)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            canvas.drawLine(
+                cx + rayInner * cosA,
+                cy + rayInner * sinA,
+                cx + rayOuter * cosA,
+                cy + rayOuter * sinA,
+                strokePaint,
+            )
+        }
+    }
+}
+
+/**
+ * Control Center-style pill brightness slider rendered inside the expanded `1×2` (vertical) or
+ * `2×1` (horizontal) native glass overlay—and in the in-app interactive preview.
+ */
+@SuppressLint("ViewConstructor")
+internal class BrightnessSliderView(
+    context: Context,
+    private val isHorizontal: Boolean = false,
+) : View(context) {
+    private var brightness: Float = 0.65f
+    private var customForeground: Int? = null
+    private var atBoundary: Int = 0 // -1 at 0%, +1 at 100%, 0 in between
+
+    var onDragStart: (() -> Unit)? = null
+    var onBrightnessDrag: ((Float) -> Unit)? = null
+    var onBrightnessCommit: ((Float) -> Unit)? = null
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val trackRect = RectF()
+    private val pillPath = Path()
+
+    fun setBrightness(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (abs(brightness - clamped) < 0.002f) return
+        brightness = clamped
+        invalidate()
+    }
+
+    fun setCustomForeground(color: Int?) {
+        if (customForeground == color) return
+        customForeground = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val shortSide = min(w, h)
+        if (shortSide <= 0f) return
+
+        val pad = shortSide * 0.155f
+        trackRect.set(pad, pad, w - pad, h - pad)
+        val trackW = trackRect.width()
+        val trackH = trackRect.height()
+        if (trackW <= 0f || trackH <= 0f) return
+
+        val pillR = min(trackW, trackH) * 0.5f
+        val fillColor = customForeground ?: Color.WHITE
+
+        // Translucent recessed pill track (matches ColorOS Control Center slider track).
+        trackPaint.color = 0x4D181E2A
+        canvas.drawRoundRect(trackRect, pillR, pillR, trackPaint)
+
+        // Bright bottom-to-top (or left-to-right) fill clipped cleanly to the pill outline.
+        if (brightness > 0.003f) {
+            fillPaint.color = fillColor
+            pillPath.reset()
+            pillPath.addRoundRect(trackRect, pillR, pillR, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(pillPath)
+            if (isHorizontal) {
+                canvas.drawRect(
+                    trackRect.left,
+                    trackRect.top,
+                    trackRect.left + trackW * brightness,
+                    trackRect.bottom,
+                    fillPaint,
+                )
+            } else {
+                canvas.drawRect(
+                    trackRect.left,
+                    trackRect.bottom - trackH * brightness,
+                    trackRect.right,
+                    trackRect.bottom,
+                    fillPaint,
+                )
+            }
+            canvas.restore()
+        }
+
+        // Small sun icon anchored near the bottom (vertical) or left (horizontal) pill cap.
+        val iconCx = if (isHorizontal) trackRect.left + pillR else trackRect.centerX()
+        val iconCy = if (isHorizontal) trackRect.centerY() else trackRect.bottom - pillR
+        val iconRadius = pillR * 0.44f
+        val fillCoversIcon = brightness >= (pillR / if (isHorizontal) trackW else trackH) * 0.92f
+        val iconColor = if (fillCoversIcon) {
+            contrastingIconColor(fillColor)
+        } else {
+            fillColor
+        }
+        drawMiniSun(canvas, iconCx, iconCy, iconRadius, iconColor, rayRotationDeg = brightness * 225f)
+    }
+
+    private fun drawMiniSun(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        color: Int,
+        rayRotationDeg: Float,
+    ) {
+        iconFillPaint.color = color
+        iconStrokePaint.color = color
+        iconStrokePaint.strokeWidth = radius * 0.21f
+        canvas.drawCircle(cx, cy, radius * 0.48f, iconFillPaint)
+        val inner = radius * 0.74f
+        val outer = radius * 1.04f
+        for (i in 0 until 8) {
+            val rad = Math.toRadians(i * 45.0 + rayRotationDeg)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            canvas.drawLine(cx + inner * cosA, cy + inner * sinA, cx + outer * cosA, cy + outer * sinA, iconStrokePaint)
+        }
+    }
+
+    private fun contrastingIconColor(bg: Int): Int {
+        val lum = (0.299f * Color.red(bg) + 0.587f * Color.green(bg) + 0.114f * Color.blue(bg)) / 255f
+        return if (lum > 0.55f) 0xD91A1A1A.toInt() else Color.WHITE
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val shortSide = min(w, h)
+        if (shortSide <= 0f) return false
+        val pad = shortSide * 0.155f
+        val left = pad
+        val top = pad
+        val right = (w - pad).coerceAtLeast(left + 1f)
+        val bottom = (h - pad).coerceAtLeast(top + 1f)
+
+        fun fractionFor(ev: MotionEvent): Float = if (isHorizontal) {
+            ((ev.x - left) / (right - left)).coerceIn(0f, 1f)
+        } else {
+            ((bottom - ev.y) / (bottom - top)).coerceIn(0f, 1f)
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onDragStart?.invoke()
+                val next = fractionFor(event)
+                brightness = next
+                atBoundary = boundaryOf(next)
+                invalidate()
+                onBrightnessDrag?.invoke(next)
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val next = fractionFor(event)
+                val nextBound = boundaryOf(next)
+                if (nextBound != 0 && nextBound != atBoundary) {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
+                atBoundary = nextBound
+                brightness = next
+                invalidate()
+                onBrightnessDrag?.invoke(next)
+                return true
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+                -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val next = fractionFor(event)
+                brightness = next
+                atBoundary = 0
+                invalidate()
+                onBrightnessCommit?.invoke(next)
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun boundaryOf(f: Float): Int = when {
+        f <= 0.005f -> -1
+        f >= 0.995f -> 1
+        else -> 0
     }
 }

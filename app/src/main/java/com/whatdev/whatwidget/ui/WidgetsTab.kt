@@ -54,6 +54,7 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlinx.coroutines.launch
 import com.whatdev.whatwidget.BatteryBarColorMode
 import com.whatdev.whatwidget.BatteryTimeFormat
+import com.whatdev.whatwidget.BrightnessExpandDirection
 import com.whatdev.whatwidget.CardShape
 import com.whatdev.whatwidget.FlashlightBrightnessMode
 import com.whatdev.whatwidget.GaugeColorMode
@@ -91,6 +92,7 @@ private enum class WidgetPage(val label: String, val kind: WidgetKind?) {
     WALLET("Wallet", WidgetKind.WALLET),
     YEAR_PROGRESS("Year Progress", WidgetKind.YEAR_PROGRESS),
     FLASHLIGHT("Flashlight", WidgetKind.FLASHLIGHT),
+    BRIGHTNESS("Brightness", WidgetKind.BRIGHTNESS),
     TEXT("Text", WidgetKind.TEXT),
     OTHER("All Other", null),
 }
@@ -278,6 +280,7 @@ internal fun WidgetsTab(
                         WidgetPage.WALLET -> WalletSettings(settings, colors, onUpdateSettings)
                         WidgetPage.YEAR_PROGRESS -> YearProgressSettings(settings, colors, onUpdateSettings)
                         WidgetPage.FLASHLIGHT -> FlashlightSettings(settings, maxTorchStrength, colors, onUpdateSettings)
+                        WidgetPage.BRIGHTNESS -> BrightnessSettings(settings, colors, onUpdateSettings)
                         WidgetPage.TEXT -> TextWidgetSettings(
                             settings = settings,
                             draftText = draftText,
@@ -1085,6 +1088,46 @@ private fun FlashlightSettings(
         settings = settings,
         colors = colors,
         foregroundLabel = "Custom flashlight icon color",
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun BrightnessSettings(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = "1×1 sun outline whose inner fill tracks live screen brightness. Tap on the lock screen (no unlock needed) to expand into a 1×2 / 2×1 native glass Control Center pill slider.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    DropdownSelectorRow(
+        title = "Expand Direction",
+        options = BrightnessExpandDirection.entries,
+        selected = settings.brightnessExpandDirection,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(brightnessExpandDirection = it)) },
+    )
+
+    SettingSwitchRow(
+        title = "Auto-Collapse After Adjusting",
+        subtitle = "Automatically collapse back to 1×1 three seconds after releasing the slider",
+        checked = settings.brightnessAutoCollapse,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(brightnessAutoCollapse = it)) },
+    )
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = WidgetKind.BRIGHTNESS,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Custom sun & slider fill color",
         onUpdateSettings = onUpdateSettings,
     )
 }

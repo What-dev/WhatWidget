@@ -84,6 +84,19 @@ internal class WidgetBridge(
     private val torchController: TorchController? by lazy {
         if (host == WhatWidgetSpec.SYSTEM_UI) TorchController(hostContext, module) else null
     }
+    private val brightnessController: BrightnessController? by lazy {
+        if (host == WhatWidgetSpec.SYSTEM_UI) BrightnessController(hostContext, module) else null
+    }
+    private val brightnessOverlay: BrightnessOverlayController? by lazy {
+        brightnessController?.let { controller ->
+            BrightnessOverlayController(
+                hostContext = hostContext,
+                brightnessController = controller,
+                materialProvider = { material },
+                preferences = preferences,
+            )
+        }
+    }
     private val activityLauncher: KeyguardActivityLauncher? by lazy {
         if (host == WhatWidgetSpec.SYSTEM_UI) KeyguardActivityLauncher(hostContext, module) else null
     }
@@ -118,6 +131,8 @@ internal class WidgetBridge(
             containerResizeHook = null
             material?.close()
             torchController?.close()
+            brightnessOverlay?.close()
+            brightnessController?.close()
             weatherObserver.close()
             throw failure
         }
@@ -319,6 +334,27 @@ internal class WidgetBridge(
             view.isClickable = true
             view.setOnClickListener {
                 openBatterySettings()
+            }
+        }
+
+        // Wire Brightness observation & instant lock-screen tap-to-expand slider (no unlock needed).
+        if (kind == WidgetKind.BRIGHTNESS && host == WhatWidgetSpec.SYSTEM_UI) {
+            val brightness = brightnessController
+            if (brightness != null) {
+                view.bindAttachLifecycle {
+                    brightness.observe { fraction -> view.setBrightness(fraction) }
+                }
+                view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (view.isAttachedToWindow && view.isShown) {
+                        view.setBrightness(brightness.refreshNow())
+                    }
+                }
+                if (!isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url) {
+                    view.isClickable = true
+                    view.setOnClickListener {
+                        brightnessOverlay?.toggle(view, colorId)
+                    }
+                }
             }
         }
         return view

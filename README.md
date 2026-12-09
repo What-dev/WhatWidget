@@ -3,7 +3,7 @@
 Custom lock screen widgets and enhancements for **ColorOS & OxygenOS 16 / 17** (Android 16–17), powered by LSPosed (`libxposed` API 102).
 
 > [!IMPORTANT]
->Instantweb Service Framework Required!! >Download from APKMirror if you do not >have.
+>Instantweb Service Framework Required!! Download from APKMirror if you do not have.
 
 ## Features
 

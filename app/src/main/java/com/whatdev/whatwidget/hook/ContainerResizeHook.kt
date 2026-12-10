@@ -137,6 +137,17 @@ internal class ContainerResizeHook(
         .apply { isAccessible = true }
     private val ctrlEditBoxField: Field = controllerClass.getDeclaredField("editBoxView")
         .apply { isAccessible = true }
+    private val ctrlButtonControllerField: Field? = runCatching {
+        controllerClass.getDeclaredField("buttonController").apply { isAccessible = true }
+    }.getOrNull()
+    private val buttonVisibleMethod: Method? = runCatching {
+        type("${WhatWidgetSpec.WIDGET_PLUGIN}.container.controller.WidgetsButtonController")
+            .getDeclaredMethod("buttonVisible")
+            .apply { isAccessible = true }
+    }.getOrNull()
+    private val editBoxIsExpandField: Field? = runCatching {
+        editBoxClass.getDeclaredField("isExpand").apply { isAccessible = true }
+    }.getOrNull()
     private val outsideScaleField: Field = outsideTouchClass.getDeclaredField("scaleFactor")
         .apply { isAccessible = true }
 
@@ -432,6 +443,19 @@ internal class ContainerResizeHook(
             }
             result
         }
+
+        // Flux themes (e.g. Live Clock / Make Your Moment) collapse the empty widget slot into a
+        // "+ Widget" pill via EditBoxView.setIsExpand(false) until the user taps it.
+        runCatching {
+            val setIsExpandMethod = editBoxClass.getDeclaredMethod("setIsExpand", Boolean::class.javaPrimitiveType)
+            hooks += module.hook(setIsExpandMethod).intercept { chain ->
+                val result = chain.proceed()
+                (chain.thisObject as? View)?.let { editBox ->
+                    main.post { syncHandleGeometry(editBox) }
+                }
+                result
+            }
+        }
     }
 
     /**
@@ -535,13 +559,31 @@ internal class ContainerResizeHook(
         syncHandleGeometry(editBox)
     }
 
+    private fun isEditBoxExpanded(editBox: View): Boolean {
+        val isExpand = editBoxIsExpandField?.let { f ->
+            runCatching { f.getBoolean(editBox) }.getOrNull()
+        }
+        if (isExpand == false) return false
+        val controller = controllerByEditBox[editBox]?.get()
+        val buttonCtrl = controller?.let { ctrl ->
+            ctrlButtonControllerField?.let { f -> runCatching { f.get(ctrl) }.getOrNull() }
+        }
+        val btnVisible = buttonVisibleMethod
+        if (buttonCtrl != null && btnVisible != null) {
+            val showingButton = runCatching { btnVisible.invoke(buttonCtrl) as? Boolean }.getOrNull()
+            if (showingButton == true) return false
+        }
+        return true
+    }
+
     private fun syncHandleGeometry(editBox: View) {
         val handle = handlesByEditBox[editBox] ?: return
         val visible = editBox.isAttachedToWindow &&
             editBox.isShown &&
             editBox.width > 0 &&
             editBox.height > 0 &&
-            editBox.alpha > 0.05f
+            editBox.alpha > 0.05f &&
+            isEditBoxExpanded(editBox)
         val targetVis = if (visible) View.VISIBLE else View.GONE
         if (handle.visibility != targetVis) {
             handle.visibility = targetVis
@@ -910,7 +952,10 @@ internal class ContainerResizeHook(
             val editBox = editBoxRef.get() ?: return defaultR
             val minSide = minOf(editBox.width, editBox.height).toFloat()
             if (minSide <= 0f) return defaultR
-            return defaultR.coerceIn(16f * density, minSide * 0.35f)
+            val maxFromBox = minSide * 0.35f
+            val maxFromView = if (width > 0) width * 0.5f - 4f * density else defaultR
+            val maxR = minOf(maxFromBox, maxFromView).coerceAtLeast(1f)
+            return defaultR.coerceAtMost(maxR)
         }
 
         /**
@@ -1020,8 +1065,14 @@ internal class ContainerResizeHook(
                     val deltaCols = (dxLeft / effectivePitchX).roundToInt()
                     val deltaRows = (dyDown / effectivePitchY).roundToInt()
 
-                    val targetCols = (startCols + deltaCols).coerceIn(WhatWidgetSettings.MIN_GRID_COLS, maxColsForDrag)
-                    val targetRows = (startRows + deltaRows).coerceIn(WhatWidgetSettings.MIN_GRID_ROWS, maxRowsForDrag)
+                    val targetCols = (startCols + deltaCols).coerceIn(
+                        WhatWidgetSettings.MIN_GRID_COLS,
+                        maxColsForDrag.coerceAtLeast(WhatWidgetSettings.MIN_GRID_COLS),
+                    )
+                    val targetRows = (startRows + deltaRows).coerceIn(
+                        WhatWidgetSettings.MIN_GRID_ROWS,
+                        maxRowsForDrag.coerceAtLeast(WhatWidgetSettings.MIN_GRID_ROWS),
+                    )
 
                     if (targetRows != lastRows || targetCols != lastCols) {
                         lastRows = targetRows
@@ -1061,8 +1112,9 @@ internal class ContainerResizeHook(
             ) {
                 val minLeft = baseline.posRight.coerceAtLeast(0)
                 val extraLeft = ((baseline.posLeft - minLeft) + pitchX / 3).coerceAtLeast(0) / pitchX
+                val lowerBound = max(baseline.cols, currentCols).coerceAtMost(WhatWidgetSettings.MAX_GRID_COLS)
                 return (baseline.cols + extraLeft).coerceIn(
-                    max(baseline.cols, currentCols),
+                    lowerBound,
                     WhatWidgetSettings.MAX_GRID_COLS,
                 )
             }

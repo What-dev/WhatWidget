@@ -2,7 +2,7 @@
 
 ← [Back to README](README.md)
 
-All widgets are rendered natively in ColorOS & OxygenOS (16 / 17)'s lock screen pipeline with **Stock Glass**, **Pure Frosted Blur**, or **Solid Color** backgrounds, and support **Default** squircle or **Circle / Pill** shapes.
+All widgets are rendered natively in ColorOS & OxygenOS (16 / 17)'s lock screen pipeline with **Stock Glass**, **Pure Frosted Blur**, or **Solid Color** backgrounds, and support **Default** squircle or **Circle / Pill** shapes. Gradient-enabled widgets also support a **Custom Gradient** editor (2–6 draggable color stops, presets, and RGB picker).
 
 ## Weather Complications
 ### Temparature
@@ -29,7 +29,7 @@ All widgets are rendered natively in ColorOS & OxygenOS (16 / 17)'s lock screen 
 
 ## Utility & Test
 
-- **Wallet (1×1)**: Quick-launch shortcut that prompts fingerprint/PIN unlock and opens Google Wallet—supports **Monochrome** and **Multicolor** icon styles (with custom icon color override).
+- **Wallet (1×1)**: Quick-launch shortcut that prompts fingerprint/PIN unlock and opens Google Wallet—supports **Monochrome**, **Color Cards**, and **Gradient** icon styles, plus independent **Top Card Color** options (**Match Card**, **Custom Color**, or **Gradient**) with optional **Custom Darkness / Opacity** sliders.
 - **Year Progress (2×1)**: Progress complication tracking the **Year**, **Month**, **Week**, or **Day** across three styles (**Dot Matrix**, **Vertical Ticks**, and **Progress Bar**), with configurable title format, metric (percent, elapsed, or remaining), subtitle, and custom fill/track colors. Tap on lock screen to unlock and open Calendar.
 - **Flashlight (1×1)**: Tap directly on the lock screen to toggle the rear LED flashlight without unlocking—supports System brightness or multi-step Cycle brightness with an optional 3-second quick-off toggle.
 - **Brightness (1×1 → 1×2 / 2×1)**: Sun outline icon whose inner fill reflects live screen brightness. Tap directly on the lock screen (no unlock needed) to expand into a Control Center-style pill slider framed in native glass, with smart auto-direction (up at top, down at bottom, left/right into open space in the middle) and optional auto-collapse.

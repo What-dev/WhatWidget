@@ -459,12 +459,20 @@ class WhatWidgetCardView(
         walletView?.setStyle(
             customForeground = customColor,
             iconStyle = state.walletIconStyle,
+            customGradient = state.walletGradient,
+            backCardMode = state.walletBackCardMode,
+            backCardAdjust = state.walletBackCardAdjustDarknessOpacity,
+            backCardDarkness = state.walletBackCardDarkness,
+            backCardOpacity = state.walletBackCardOpacity,
+            backCardColor = state.walletBackCardColor,
+            backCardGradient = state.walletBackCardGradient,
         )
         temperatureView?.setStyle(
             customForeground = customColor,
             unit = state.temperatureUnit,
             showDegree = state.temperatureShowDegree,
             gaugeColorMode = state.temperatureGaugeColor,
+            customGradient = state.temperatureGradient,
         )
         windView?.setStyle(
             style = state.windStyle,
@@ -473,6 +481,7 @@ class WhatWidgetCardView(
             accentColorMode = state.windArrowColor,
             ringColorMode = state.windRingColorMode,
             ringCustomColor = state.windRingCustomColor,
+            customGradient = state.windGradient,
         )
         sunPathView?.setStyle(
             shape = appearance.shape,
@@ -499,7 +508,9 @@ class WhatWidgetCardView(
             titleMode = state.yearTitleMode,
             metricMode = state.yearMetricMode,
             subtitleMode = state.yearSubtitleMode,
-            fillColor = if (state.yearCustomFillColor) state.yearFillColor else null,
+            fillColorMode = state.yearFillColorMode,
+            fillColor = state.yearFillColor,
+            fillGradient = state.yearGradient,
             trackColor = if (state.yearCustomTrackColor) state.yearTrackColor else null,
             textColor = if (state.yearCustomTextColor) state.yearTextColor else null,
         )
@@ -510,18 +521,21 @@ class WhatWidgetCardView(
                     showPercent = state.cpuShowPercent,
                     colorMode = state.cpuGaugeColorMode,
                     customBarColor = state.cpuGaugeCustomColor,
+                    customGradient = state.cpuGradient,
                 )
                 WidgetKind.RAM -> view.setStyle(
                     customForeground = customColor,
                     showPercent = state.ramShowPercent,
                     colorMode = state.ramGaugeColorMode,
                     customBarColor = state.ramGaugeCustomColor,
+                    customGradient = state.ramGradient,
                 )
                 WidgetKind.STORAGE -> view.setStyle(
                     customForeground = customColor,
                     showPercent = state.storageShowPercent,
                     colorMode = state.storageGaugeColorMode,
                     customBarColor = state.storageGaugeCustomColor,
+                    customGradient = state.storageGradient,
                 )
                 else -> Unit
             }
@@ -533,6 +547,7 @@ class WhatWidgetCardView(
             showSubtitle = state.batteryShowSubtitle,
             barColorMode = state.batteryBarColorMode,
             barCustomColor = state.batteryBarCustomColor,
+            customGradient = state.batteryGradient,
         )
         brightnessView?.setCustomForeground(customColor)
     }
@@ -838,6 +853,13 @@ private class WalletGlyphView(
 ) : View(context) {
     private var customForeground: Int? = null
     private var iconStyle: WalletIconStyle = WalletIconStyle.MONOCHROME
+    private var customGradient: CustomGradient = CustomGradient.DEFAULT_WALLET
+    private var backCardMode: WalletBackCardMode = WalletBackCardMode.FOLLOW_FIRST
+    private var backCardAdjust: Boolean = false
+    private var backCardDarkness: Float = 0.30f
+    private var backCardOpacity: Float = 1.0f
+    private var backCardColor: Int = WhatWidgetSettings.DEFAULT_WALLET_BACK_BLUE
+    private var backCardGradient: CustomGradient = CustomGradient.DEFAULT_WALLET
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pocketPath = Path()
@@ -847,10 +869,36 @@ private class WalletGlyphView(
     private val backCardPath = Path()
     private val tmpRect = RectF()
 
-    fun setStyle(customForeground: Int?, iconStyle: WalletIconStyle) {
-        if (this.customForeground == customForeground && this.iconStyle == iconStyle) return
+    fun setStyle(
+        customForeground: Int?,
+        iconStyle: WalletIconStyle,
+        customGradient: CustomGradient,
+        backCardMode: WalletBackCardMode,
+        backCardAdjust: Boolean,
+        backCardDarkness: Float,
+        backCardOpacity: Float,
+        backCardColor: Int,
+        backCardGradient: CustomGradient,
+    ) {
+        if (this.customForeground == customForeground &&
+            this.iconStyle == iconStyle &&
+            this.customGradient == customGradient &&
+            this.backCardMode == backCardMode &&
+            this.backCardAdjust == backCardAdjust &&
+            this.backCardDarkness == backCardDarkness &&
+            this.backCardOpacity == backCardOpacity &&
+            this.backCardColor == backCardColor &&
+            this.backCardGradient == backCardGradient
+        ) return
         this.customForeground = customForeground
         this.iconStyle = iconStyle
+        this.customGradient = customGradient
+        this.backCardMode = backCardMode
+        this.backCardAdjust = backCardAdjust
+        this.backCardDarkness = backCardDarkness
+        this.backCardOpacity = backCardOpacity
+        this.backCardColor = backCardColor
+        this.backCardGradient = backCardGradient
         invalidate()
     }
 
@@ -913,15 +961,59 @@ private class WalletGlyphView(
         backCardPath.op(pocketGapMask, Path.Op.DIFFERENCE)
 
         val multicolor = iconStyle == WalletIconStyle.MULTICOLOR && !isAod
+        val customGrad = iconStyle == WalletIconStyle.CUSTOM_GRADIENT && !isAod
 
-        // 1. Back card
-        paint.shader = null
-        paint.color = when {
-            isAod -> WhatWidgetCardView.dimColor(baseFg, 0.36f)
-            multicolor -> WALLET_BLUE
-            else -> WhatWidgetCardView.dimColor(baseFg, 0.46f)
+        // 1. Back card (topmost card)
+        when {
+            isAod -> {
+                paint.shader = null
+                paint.color = WhatWidgetCardView.dimColor(baseFg, 0.36f)
+            }
+            multicolor -> {
+                paint.shader = null
+                paint.color = WALLET_BLUE
+            }
+            customGrad && backCardMode == WalletBackCardMode.FOLLOW_FIRST -> {
+                val (rawColors, positions) = customGradient.toLinearColorsAndPositions()
+                val backColors = if (backCardAdjust) {
+                    IntArray(rawColors.size) { i -> adjustRgbAndAlpha(rawColors[i], backCardDarkness, backCardOpacity) }
+                } else {
+                    rawColors
+                }
+                paint.shader = LinearGradient(
+                    left + backInset, top, right - backInset, top,
+                    backColors, positions, Shader.TileMode.CLAMP,
+                )
+                paint.color = Color.WHITE
+            }
+            customGrad && backCardMode == WalletBackCardMode.CUSTOM_GRADIENT -> {
+                val (rawColors, positions) = backCardGradient.toLinearColorsAndPositions()
+                val backColors = if (backCardAdjust) {
+                    IntArray(rawColors.size) { i -> adjustRgbAndAlpha(rawColors[i], backCardDarkness, backCardOpacity) }
+                } else {
+                    rawColors
+                }
+                paint.shader = LinearGradient(
+                    left + backInset, top, right - backInset, top,
+                    backColors, positions, Shader.TileMode.CLAMP,
+                )
+                paint.color = Color.WHITE
+            }
+            customGrad -> {
+                paint.shader = null
+                paint.color = if (backCardAdjust) {
+                    adjustRgbAndAlpha(backCardColor, backCardDarkness, backCardOpacity)
+                } else {
+                    backCardColor
+                }
+            }
+            else -> {
+                paint.shader = null
+                paint.color = WhatWidgetCardView.dimColor(baseFg, 0.46f)
+            }
         }
         canvas.drawPath(backCardPath, paint)
+        paint.shader = null
 
         // 2. Middle card
         if (multicolor) {
@@ -930,6 +1022,13 @@ private class WalletGlyphView(
                 intArrayOf(WALLET_RED, WALLET_YELLOW, WALLET_GREEN),
                 floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP,
+            )
+            paint.color = Color.WHITE
+        } else if (customGrad) {
+            val (colors, positions) = customGradient.toLinearColorsAndPositions()
+            paint.shader = LinearGradient(
+                left + midInset, midTop, right - midInset, midTop,
+                colors, positions, Shader.TileMode.CLAMP,
             )
             paint.color = Color.WHITE
         } else {
@@ -987,6 +1086,17 @@ private class WalletGlyphView(
         out.close()
     }
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val WALLET_BLUE = 0xFF4285F4.toInt()
         const val WALLET_RED = 0xFFEA4335.toInt()
@@ -1010,6 +1120,7 @@ private class TemperatureGaugeView(
     private var unit: TemperatureUnit = TemperatureUnit.CELSIUS
     private var showDegree: Boolean = true
     private var gaugeColorMode: GaugeColorMode = GaugeColorMode.DEFAULT
+    private var customGradient: CustomGradient = CustomGradient.DEFAULT_TEMPERATURE
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1049,16 +1160,19 @@ private class TemperatureGaugeView(
         unit: TemperatureUnit,
         showDegree: Boolean,
         gaugeColorMode: GaugeColorMode,
+        customGradient: CustomGradient,
     ) {
         if (this.customForeground == customForeground &&
             this.unit == unit &&
             this.showDegree == showDegree &&
-            this.gaugeColorMode == gaugeColorMode
+            this.gaugeColorMode == gaugeColorMode &&
+            this.customGradient == customGradient
         ) return
         this.customForeground = customForeground
         this.unit = unit
         this.showDegree = showDegree
         this.gaugeColorMode = gaugeColorMode
+        this.customGradient = customGradient
         invalidate()
     }
 
@@ -1086,24 +1200,37 @@ private class TemperatureGaugeView(
         // Active colored gauge bar.
         val weather = snapshot
         gaugePaint.strokeWidth = strokeW
-        if (isAod) {
-            gaugePaint.shader = null
-            gaugePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.45f)
-        } else if (gaugeColorMode == GaugeColorMode.FOLLOW_ICON || weather == null) {
-            gaugePaint.shader = null
-            gaugePaint.color = fgColor
-        } else {
-            // Place the SweepGradient 0°/360° seam at 90° (center of the empty bottom gap)
-            // so both rounded end caps at 135° (0.125) and 405° (0.875) get pure end colors
-            // with zero seam bleed.
-            val colors = buildTempGradientColors(weather.lowC, weather.highC)
-            val positions = floatArrayOf(0f, 0.125f, 0.3125f, 0.50f, 0.6875f, 0.875f, 1f)
-            val shader = SweepGradient(cx, cy, colors, positions)
-            gradientMatrix.reset()
-            gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
-            shader.setLocalMatrix(gradientMatrix)
-            gaugePaint.color = Color.WHITE
-            gaugePaint.shader = shader
+        when {
+            isAod -> {
+                gaugePaint.shader = null
+                gaugePaint.color = WhatWidgetCardView.dimColor(fgColor, 0.45f)
+            }
+            gaugeColorMode == GaugeColorMode.CUSTOM_GRADIENT -> {
+                val (colors, positions) = customGradient.toOpenArcSweepColorsAndPositions()
+                val shader = SweepGradient(cx, cy, colors, positions)
+                gradientMatrix.reset()
+                gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
+                shader.setLocalMatrix(gradientMatrix)
+                gaugePaint.color = Color.WHITE
+                gaugePaint.shader = shader
+            }
+            gaugeColorMode == GaugeColorMode.FOLLOW_ICON || weather == null -> {
+                gaugePaint.shader = null
+                gaugePaint.color = fgColor
+            }
+            else -> {
+                // Place the SweepGradient 0°/360° seam at 90° (center of the empty bottom gap)
+                // so both rounded end caps at 135° (0.125) and 405° (0.875) get pure end colors
+                // with zero seam bleed.
+                val colors = buildTempGradientColors(weather.lowC, weather.highC)
+                val positions = floatArrayOf(0f, 0.125f, 0.3125f, 0.50f, 0.6875f, 0.875f, 1f)
+                val shader = SweepGradient(cx, cy, colors, positions)
+                gradientMatrix.reset()
+                gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
+                shader.setLocalMatrix(gradientMatrix)
+                gaugePaint.color = Color.WHITE
+                gaugePaint.shader = shader
+            }
         }
         canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, gaugePaint)
 
@@ -1334,6 +1461,17 @@ private class TemperatureGaugeView(
         return Color.argb(a, r, g, b)
     }
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val GAP_CENTER_ANGLE = 90f
         const val START_ANGLE = 135f
@@ -1370,6 +1508,8 @@ private class WindSpeedView(
     private var accentColorMode: GaugeColorMode = GaugeColorMode.DEFAULT
     private var ringColorMode: WindRingColorMode = WindRingColorMode.ORANGE
     private var ringCustomColor: Int = RING_ORANGE
+    private var customGradient: CustomGradient = CustomGradient.DEFAULT_WIND
+    private val ringGradientMatrix = Matrix()
 
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1401,13 +1541,15 @@ private class WindSpeedView(
         accentColorMode: GaugeColorMode,
         ringColorMode: WindRingColorMode,
         ringCustomColor: Int,
+        customGradient: CustomGradient,
     ) {
         if (this.style == style &&
             this.customForeground == customForeground &&
             this.unit == unit &&
             this.accentColorMode == accentColorMode &&
             this.ringColorMode == ringColorMode &&
-            this.ringCustomColor == ringCustomColor
+            this.ringCustomColor == ringCustomColor &&
+            this.customGradient == customGradient
         ) return
         this.style = style
         this.customForeground = customForeground
@@ -1415,6 +1557,7 @@ private class WindSpeedView(
         this.accentColorMode = accentColorMode
         this.ringColorMode = ringColorMode
         this.ringCustomColor = ringCustomColor
+        this.customGradient = customGradient
         invalidate()
     }
 
@@ -1452,15 +1595,39 @@ private class WindSpeedView(
         val ringR = (side * 0.5f) - (side * 0.125f + strokeW * 0.5f)
 
         ringPaint.strokeWidth = strokeW
-        ringPaint.color = when {
-            isAod -> WhatWidgetCardView.dimColor(fgColor, 0.45f)
-            ringColorMode == WindRingColorMode.WIND_LEVEL ->
-                if (weather != null) colorForWindKmh(weather.windSpeedKmh.toFloat().coerceAtLeast(0f)) else fgColor
-
-            ringColorMode == WindRingColorMode.CUSTOM -> ringCustomColor
-            else -> RING_ORANGE
+        when {
+            isAod -> {
+                ringPaint.shader = null
+                ringPaint.color = WhatWidgetCardView.dimColor(fgColor, 0.45f)
+            }
+            ringColorMode == WindRingColorMode.CUSTOM_GRADIENT -> {
+                val (colors, positions) = customGradient.toFullRingSweepColorsAndPositions()
+                val shader = SweepGradient(cx, cy, colors, positions)
+                ringGradientMatrix.reset()
+                ringGradientMatrix.setRotate(-90f, cx, cy)
+                shader.setLocalMatrix(ringGradientMatrix)
+                ringPaint.color = Color.WHITE
+                ringPaint.shader = shader
+            }
+            ringColorMode == WindRingColorMode.WIND_LEVEL -> {
+                ringPaint.shader = null
+                ringPaint.color = if (weather != null) {
+                    colorForWindKmh(weather.windSpeedKmh.toFloat().coerceAtLeast(0f))
+                } else {
+                    fgColor
+                }
+            }
+            ringColorMode == WindRingColorMode.CUSTOM -> {
+                ringPaint.shader = null
+                ringPaint.color = ringCustomColor
+            }
+            else -> {
+                ringPaint.shader = null
+                ringPaint.color = RING_ORANGE
+            }
         }
         canvas.drawCircle(cx, cy, ringR, ringPaint)
+        ringPaint.shader = null
 
         // Centered, overhanging white heading dot with no black outline (thicker than the ring stroke).
         if (weather != null) {
@@ -1515,9 +1682,11 @@ private class WindSpeedView(
         // Tapered comet tail sweeping clockwise into flowDegrees (arc length scales with speed).
         if (weather != null) {
             val kmh = weather.windSpeedKmh.toFloat().coerceAtLeast(0f)
+            val useCustomGrad = !isAod && accentColorMode == GaugeColorMode.CUSTOM_GRADIENT
             val accentColor = when {
                 isAod -> WhatWidgetCardView.dimColor(fgColor, 0.65f)
                 accentColorMode == GaugeColorMode.FOLLOW_ICON -> fgColor
+                useCustomGrad -> customGradient.sample(1f)
                 else -> colorForWindKmh(kmh)
             }
             val tailSpan = 28f + (min(kmh, 70f) / 70f) * 145f
@@ -1529,7 +1698,8 @@ private class WindSpeedView(
                 val py = cy + (ringR * sin(aRad)).toFloat()
                 val segR = strokeW * (0.18f + 0.34f * t)
                 val alphaFactor = 0.08f + 0.92f * t.pow(1.35f)
-                fillPaint.color = WhatWidgetCardView.dimColor(accentColor, alphaFactor)
+                val segColor = if (useCustomGrad) customGradient.sample(t) else accentColor
+                fillPaint.color = WhatWidgetCardView.dimColor(segColor, alphaFactor)
                 canvas.drawCircle(px, py, segR, fillPaint)
             }
 
@@ -1558,9 +1728,11 @@ private class WindSpeedView(
         val cy = h * 0.5f
         val ringR = side * 0.375f
         val kmh = weather?.windSpeedKmh?.toFloat()?.coerceAtLeast(0f) ?: 0f
+        val useCustomGrad = !isAod && accentColorMode == GaugeColorMode.CUSTOM_GRADIENT
         val accentColor = when {
             isAod -> fgColor
             accentColorMode == GaugeColorMode.FOLLOW_ICON || weather == null -> fgColor
+            useCustomGrad -> customGradient.sample(1f)
             else -> colorForWindKmh(kmh)
         }
 
@@ -1581,7 +1753,12 @@ private class WindSpeedView(
             val sa = sin(aRad).toFloat()
 
             val baseTickColor = if (diff < colorSpread) {
-                lerpColor(fgColor, accentColor, (1f - diff / colorSpread).pow(0.65f))
+                val targetAccent = if (useCustomGrad) {
+                    customGradient.sample(1f - diff / colorSpread)
+                } else {
+                    accentColor
+                }
+                lerpColor(fgColor, targetAccent, (1f - diff / colorSpread).pow(0.65f))
             } else {
                 fgColor
             }
@@ -1656,6 +1833,17 @@ private class WindSpeedView(
         val g = (Color.green(start) + (Color.green(end) - Color.green(start)) * t).roundToInt()
         val b = (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * t).roundToInt()
         return Color.argb(a, r, g, b)
+    }
+
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
     }
 
     private companion object {
@@ -2046,6 +2234,17 @@ private class SunPathView(
         return "$h12:${m.toString().padStart(2, '0')}"
     }
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val TICK_MS = 60_000L
         const val MIN_MS = 60_000L
@@ -2425,6 +2624,17 @@ private class SunMapView(
     private fun projectY(latDeg: Float, rect: RectF): Float =
         rect.top + ((LAT_TOP_F - latDeg) / LAT_SPAN_F) * rect.height()
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val TICK_MS = 60_000L
         const val BREATHE_DURATION_MS = 1900L
@@ -2601,7 +2811,9 @@ private class YearProgressView(
     private var titleMode: YearTitleMode = YearTitleMode.AUTO
     private var metricMode: ProgressMetricMode = ProgressMetricMode.PERCENT
     private var subtitleMode: ProgressSubtitleMode = ProgressSubtitleMode.AUTO
+    private var fillColorMode: YearFillColorMode = YearFillColorMode.DEFAULT
     private var fillColor: Int? = null
+    private var fillGradient: CustomGradient = CustomGradient.DEFAULT_PROGRESS
     private var trackColor: Int? = null
     private var textColor: Int? = null
     private var previewTimeMs: Long? = null
@@ -2645,7 +2857,9 @@ private class YearProgressView(
         titleMode: YearTitleMode,
         metricMode: ProgressMetricMode,
         subtitleMode: ProgressSubtitleMode,
+        fillColorMode: YearFillColorMode,
         fillColor: Int?,
+        fillGradient: CustomGradient,
         trackColor: Int?,
         textColor: Int?,
     ) {
@@ -2656,7 +2870,9 @@ private class YearProgressView(
             this.titleMode == titleMode &&
             this.metricMode == metricMode &&
             this.subtitleMode == subtitleMode &&
+            this.fillColorMode == fillColorMode &&
             this.fillColor == fillColor &&
+            this.fillGradient == fillGradient &&
             this.trackColor == trackColor &&
             this.textColor == textColor
         ) return
@@ -2667,7 +2883,9 @@ private class YearProgressView(
         this.titleMode = titleMode
         this.metricMode = metricMode
         this.subtitleMode = subtitleMode
+        this.fillColorMode = fillColorMode
         this.fillColor = fillColor
+        this.fillGradient = fillGradient
         this.trackColor = trackColor
         this.textColor = textColor
         invalidate()
@@ -2694,9 +2912,18 @@ private class YearProgressView(
         val data = computeProgressData(previewTimeMs ?: System.currentTimeMillis())
         val baseFg = customForeground ?: Color.WHITE
         val resolvedText = applyAod(textColor ?: baseFg)
-        val resolvedFill = applyAod(fillColor ?: baseFg)
+        val useFillGradient = !isAod && fillColorMode == YearFillColorMode.CUSTOM_GRADIENT
+        val solidFillBase = when (fillColorMode) {
+            YearFillColorMode.CUSTOM_SOLID -> fillColor ?: baseFg
+            YearFillColorMode.CUSTOM_GRADIENT -> fillGradient.sample(0.5f)
+            YearFillColorMode.DEFAULT -> baseFg
+        }
+        val resolvedFill = applyAod(solidFillBase)
         val resolvedTrack = applyAod(
-            trackColor ?: WhatWidgetCardView.dimColor(fillColor ?: baseFg, if (isAod) 0.16f else 0.24f),
+            trackColor ?: WhatWidgetCardView.dimColor(
+                if (fillColorMode == YearFillColorMode.CUSTOM_SOLID) (fillColor ?: baseFg) else baseFg,
+                if (isAod) 0.16f else 0.24f,
+            ),
         )
         //change padding based on CardShape
         val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
@@ -2746,6 +2973,7 @@ private class YearProgressView(
                 fraction = data.fraction,
                 fill = resolvedFill,
                 track = resolvedTrack,
+                gradient = if (useFillGradient) fillGradient else null,
             )
 
             YearProgressStyle.VERTICAL_TICKS -> drawVerticalTicks(
@@ -2757,6 +2985,7 @@ private class YearProgressView(
                 fraction = data.fraction,
                 fill = resolvedFill,
                 track = resolvedTrack,
+                gradient = if (useFillGradient) fillGradient else null,
             )
 
             YearProgressStyle.PROGRESS_BAR -> drawProgressBar(
@@ -2768,6 +2997,7 @@ private class YearProgressView(
                 fraction = data.fraction,
                 fill = resolvedFill,
                 track = resolvedTrack,
+                gradient = if (useFillGradient) fillGradient else null,
             )
         }
     }
@@ -2781,6 +3011,7 @@ private class YearProgressView(
         fraction: Float,
         fill: Int,
         track: Int,
+        gradient: CustomGradient?,
     ) {
         val (cols, rows) = when (span) {
             ProgressSpan.YEAR -> 13 to 4   // 52 weeks
@@ -2807,12 +3038,22 @@ private class YearProgressView(
         val endY = if (rows == 1) startY else bottom - dotR
         val effStepY = if (rows > 1) (endY - startY) / (rows - 1) else 0f
 
+        shapePaint.shader = null
         var idx = 0
         for (r in 0 until rows) {
             val cy = startY + r * effStepY
             for (c in 0 until cols) {
                 val cx = if (cols == 1) (left + right) * 0.5f else startX + c * effStepX
-                shapePaint.color = if (idx < lit) fill else track
+                shapePaint.color = if (idx < lit) {
+                    if (gradient != null) {
+                        val xFrac = if (cols <= 1) 0.5f else c.toFloat() / (cols - 1).toFloat()
+                        gradient.sample(xFrac)
+                    } else {
+                        fill
+                    }
+                } else {
+                    track
+                }
                 canvas.drawCircle(cx, cy, dotR, shapePaint)
                 idx++
             }
@@ -2828,6 +3069,7 @@ private class YearProgressView(
         fraction: Float,
         fill: Int,
         track: Int,
+        gradient: CustomGradient?,
     ) {
         val count = when (span) {
             ProgressSpan.YEAR -> 52
@@ -2843,9 +3085,19 @@ private class YearProgressView(
         val endX = right - radius
         val step = if (count > 1) (endX - startX) / (count - 1) else 0f
 
+        shapePaint.shader = null
         for (i in 0 until count) {
             val cx = startX + i * step
-            shapePaint.color = if (i < lit) fill else track
+            shapePaint.color = if (i < lit) {
+                if (gradient != null) {
+                    val xFrac = if (count <= 1) 0.5f else i.toFloat() / (count - 1).toFloat()
+                    gradient.sample(xFrac)
+                } else {
+                    fill
+                }
+            } else {
+                track
+            }
             barRect.set(cx - radius, top, cx + radius, bottom)
             canvas.drawRoundRect(barRect, radius, radius, shapePaint)
         }
@@ -2860,11 +3112,13 @@ private class YearProgressView(
         fraction: Float,
         fill: Int,
         track: Int,
+        gradient: CustomGradient?,
     ) {
         val top = centerY - barHeight * 0.5f
         val bottom = centerY + barHeight * 0.5f
         val radius = barHeight * 0.5f
 
+        shapePaint.shader = null
         shapePaint.color = track
         barRect.set(left, top, right, bottom)
         canvas.drawRoundRect(barRect, radius, radius, shapePaint)
@@ -2872,9 +3126,20 @@ private class YearProgressView(
         val totalW = right - left
         val fillW = (totalW * fraction).coerceIn(if (fraction > 0f) barHeight else 0f, totalW)
         if (fillW > 0f) {
-            shapePaint.color = fill
+            if (gradient != null) {
+                val (colors, positions) = gradient.toLinearColorsAndPositions()
+                shapePaint.shader = LinearGradient(
+                    left, top, right, top,
+                    colors, positions, Shader.TileMode.CLAMP,
+                )
+                shapePaint.color = Color.WHITE
+            } else {
+                shapePaint.shader = null
+                shapePaint.color = fill
+            }
             barRect.set(left, top, left + fillW, bottom)
             canvas.drawRoundRect(barRect, radius, radius, shapePaint)
+            shapePaint.shader = null
         }
     }
 
@@ -2990,6 +3255,17 @@ private class YearProgressView(
         return ProgressData(title, metricText, subtitleText, fraction)
     }
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val TICK_MS = 60_000L
     }
@@ -3016,6 +3292,7 @@ private class SystemGaugeView(
     private var showPercent: Boolean = true
     private var colorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT
     private var customBarColor: Int = WhatWidgetSettings.DEFAULT_SYSTEM_GAUGE_GREEN
+    private var customGradient: CustomGradient = CustomGradient.DEFAULT_LOAD
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -3059,16 +3336,19 @@ private class SystemGaugeView(
         showPercent: Boolean,
         colorMode: SystemGaugeColorMode,
         customBarColor: Int,
+        customGradient: CustomGradient,
     ) {
         if (this.customForeground == customForeground &&
             this.showPercent == showPercent &&
             this.colorMode == colorMode &&
-            this.customBarColor == customBarColor
+            this.customBarColor == customBarColor &&
+            this.customGradient == customGradient
         ) return
         this.customForeground = customForeground
         this.showPercent = showPercent
         this.colorMode = colorMode
         this.customBarColor = customBarColor
+        this.customGradient = customGradient
         invalidate()
     }
 
@@ -3158,6 +3438,17 @@ private class SystemGaugeView(
                 // Place the SweepGradient 0°/360° seam at 90° (center of the empty bottom gap)
                 // so 135° (0%) gets pure green and 405° (100%) gets pure red with zero cap bleed.
                 val shader = SweepGradient(cx, cy, LOAD_GRADIENT_COLORS, LOAD_GRADIENT_POSITIONS)
+                gradientMatrix.reset()
+                gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
+                shader.setLocalMatrix(gradientMatrix)
+                gaugePaint.color = Color.WHITE
+                gaugePaint.shader = shader
+                canvas.drawArc(arcRect, START_ANGLE, SWEEP_ANGLE, false, gaugePaint)
+            }
+
+            colorMode == SystemGaugeColorMode.CUSTOM_GRADIENT -> {
+                val (colors, positions) = customGradient.toOpenArcSweepColorsAndPositions()
+                val shader = SweepGradient(cx, cy, colors, positions)
                 gradientMatrix.reset()
                 gradientMatrix.setRotate(GAP_CENTER_ANGLE, cx, cy)
                 shader.setLocalMatrix(gradientMatrix)
@@ -3326,6 +3617,17 @@ private class SystemGaugeView(
         canvas.drawCircle(cx + size * 0.20f, bayY, size * 0.048f, iconFillPaint)
     }
 
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
+    }
+
     private companion object {
         const val GAP_CENTER_ANGLE = 90f
         const val START_ANGLE = 135f
@@ -3369,6 +3671,7 @@ private class BatteryTimeView(
     private var showSubtitle: Boolean = true
     private var barColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL
     private var barCustomColor: Int = WhatWidgetSettings.DEFAULT_SYSTEM_GAUGE_GREEN
+    private var customGradient: CustomGradient = CustomGradient.DEFAULT_BATTERY
 
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
@@ -3407,13 +3710,15 @@ private class BatteryTimeView(
         showSubtitle: Boolean,
         barColorMode: BatteryBarColorMode,
         barCustomColor: Int,
+        customGradient: CustomGradient,
     ) {
         if (this.shape == shape &&
             this.customForeground == customForeground &&
             this.timeFormat == timeFormat &&
             this.showSubtitle == showSubtitle &&
             this.barColorMode == barColorMode &&
-            this.barCustomColor == barCustomColor
+            this.barCustomColor == barCustomColor &&
+            this.customGradient == customGradient
         ) return
         this.shape = shape
         this.customForeground = customForeground
@@ -3421,6 +3726,7 @@ private class BatteryTimeView(
         this.showSubtitle = showSubtitle
         this.barColorMode = barColorMode
         this.barCustomColor = barCustomColor
+        this.customGradient = customGradient
         notifyAndInvalidate()
     }
 
@@ -3567,6 +3873,7 @@ private class BatteryTimeView(
         val barTop = barCenterY - barRadius
         val barBottom = barCenterY + barRadius
 
+        fillPaint.shader = null
         fillPaint.color = trackColor
         rect.set(padX, barTop, right, barBottom)
         canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
@@ -3574,9 +3881,20 @@ private class BatteryTimeView(
         val levelFraction = ((snap?.levelPercent ?: 0).coerceIn(0, 100)) / 100f
         if (levelFraction > 0f) {
             val fillWidth = ((right - padX) * levelFraction).coerceAtLeast(barHeight).coerceAtMost(right - padX)
-            fillPaint.color = barColor
+            if (!isAod && barColorMode == BatteryBarColorMode.CUSTOM_GRADIENT) {
+                val (colors, positions) = customGradient.toLinearColorsAndPositions()
+                fillPaint.shader = LinearGradient(
+                    padX, barTop, right, barTop,
+                    colors, positions, Shader.TileMode.CLAMP,
+                )
+                fillPaint.color = Color.WHITE
+            } else {
+                fillPaint.shader = null
+                fillPaint.color = barColor
+            }
             rect.set(padX, barTop, padX + fillWidth, barBottom)
             canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
+            fillPaint.shader = null
         }
     }
 
@@ -3585,6 +3903,7 @@ private class BatteryTimeView(
         return when (barColorMode) {
             BatteryBarColorMode.FOLLOW_TEXT -> fgColor
             BatteryBarColorMode.CUSTOM -> barCustomColor
+            BatteryBarColorMode.CUSTOM_GRADIENT -> customGradient.sample(0.5f)
             BatteryBarColorMode.BATTERY_LEVEL -> when {
                 snap == null -> COLOR_GREEN
                 snap.isCharging || snap.isFull -> COLOR_GREEN
@@ -3697,6 +4016,17 @@ private class BatteryTimeView(
         boltPath.close()
         fillPaint.color = color
         canvas.drawPath(boltPath, fillPaint)
+    }
+
+    private fun adjustRgbAndAlpha(color: Int, darkness: Float, opacity: Float): Int {
+        val rgbScale = 1f - darkness.coerceIn(0f, 1f)
+        val alpha = (Color.alpha(color) * opacity.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(
+            alpha,
+            (Color.red(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * rgbScale).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * rgbScale).roundToInt().coerceIn(0, 255),
+        )
     }
 
     private companion object {

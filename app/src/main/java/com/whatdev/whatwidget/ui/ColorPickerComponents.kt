@@ -49,7 +49,7 @@ private val SolidBgPresets = listOf(
     0xCC6B4F1D.toInt(), // Amber Gold
 )
 
-private val ForegroundPresets = listOf(
+internal val ForegroundPresets = listOf(
     AndroidColor.WHITE,
     0xFF14161A.toInt(), // Dark Ink
     0xFFFFD54F.toInt(), // Warm Amber
@@ -139,7 +139,7 @@ internal fun ColorPickerSection(
 }
 
 @Composable
-private fun ColorPickerDialog(
+internal fun ColorPickerDialog(
     title: String,
     initialColor: Int,
     allowAlpha: Boolean,
@@ -205,7 +205,7 @@ private fun ChannelSlider(
     }
 }
 
-private fun formatHex(color: Int, includeAlpha: Boolean): String = if (includeAlpha) {
+internal fun formatHex(color: Int, includeAlpha: Boolean): String = if (includeAlpha) {
     String.format("#%08X", color)
 } else {
     String.format("#%06X", color and 0xFFFFFF)

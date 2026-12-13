@@ -181,7 +181,10 @@ enum class GaugeColorMode(val key: String, val label: String) {
     DEFAULT("default", "Default"),
 
     /** Uses the widget's foreground/icon color. */
-    FOLLOW_ICON("follow_icon", "Follow Icon Color");
+    FOLLOW_ICON("follow_icon", "Follow Icon"),
+
+    /** User-customized multi-stop gradient. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DEFAULT
@@ -195,8 +198,11 @@ enum class SystemGaugeColorMode(val key: String, val label: String) {
     /** Uses the widget's foreground/icon color. */
     FOLLOW_ICON("follow_icon", "Follow Icon"),
 
-    /** User-chosen custom gauge bar color. */
-    CUSTOM("custom", "Custom");
+    /** User-chosen custom solid gauge bar color. */
+    CUSTOM("custom", "Custom Color"),
+
+    /** User-customized multi-stop gradient. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: LOAD_GRADIENT
@@ -223,7 +229,10 @@ enum class BatteryBarColorMode(val key: String, val label: String) {
     FOLLOW_TEXT("follow_text", "Follow Text"),
 
     /** User-chosen custom progress bar color. */
-    CUSTOM("custom", "Custom");
+    CUSTOM("custom", "Custom Color"),
+
+    /** User-customized multi-stop gradient. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: BATTERY_LEVEL
@@ -259,7 +268,10 @@ enum class WindRingColorMode(val key: String, val label: String) {
     WIND_LEVEL("wind_level", "Wind Level"),
 
     /** User-chosen custom ring color. */
-    CUSTOM("custom", "Custom");
+    CUSTOM("custom", "Custom Color"),
+
+    /** User-customized multi-stop gradient. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: ORANGE
@@ -286,10 +298,263 @@ enum class WalletIconStyle(val key: String, val label: String) {
     MONOCHROME("monochrome", "Monochrome"),
 
     /** Google Wallet-inspired multicolor peeking cards inside the wallet pocket. */
-    MULTICOLOR("multicolor", "Color Cards");
+    MULTICOLOR("multicolor", "Color Cards"),
+
+    /** User-customized multi-stop gradient across the middle card & harmonized back card. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: MONOCHROME
+    }
+}
+
+enum class WalletBackCardMode(val key: String, val label: String) {
+    /** Copies the middle card's custom gradient across the topmost peeking card. */
+    FOLLOW_FIRST("follow_first", "Match Card"),
+
+    /** Uses a solid custom color for the topmost peeking card. */
+    CUSTOM_COLOR("custom", "Custom Color"),
+
+    /** Uses an independent custom multi-stop gradient for the topmost peeking card. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: FOLLOW_FIRST
+    }
+}
+
+enum class YearFillColorMode(val key: String, val label: String) {
+    /** Uses the foreground color (or custom widget foreground). */
+    DEFAULT("default", "Default"),
+
+    /** User-chosen custom solid fill color. */
+    CUSTOM_SOLID("custom", "Custom Color"),
+
+    /** User-customized multi-stop gradient. */
+    CUSTOM_GRADIENT("custom_gradient", "Gradient");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+data class GradientStop(
+    val position: Float,
+    val color: Int,
+)
+
+data class CustomGradient(
+    val stops: List<GradientStop>,
+) {
+    fun normalized(): CustomGradient {
+        val sorted = stops
+            .map { GradientStop(it.position.coerceIn(0f, 1f), it.color) }
+            .sortedBy { it.position }
+            .take(MAX_STOPS)
+        return when {
+            sorted.size >= MIN_STOPS -> CustomGradient(sorted)
+            sorted.size == 1 -> CustomGradient(
+                listOf(GradientStop(0f, sorted[0].color), GradientStop(1f, sorted[0].color)),
+            )
+            else -> DEFAULT_PROGRESS
+        }
+    }
+
+    fun sample(t: Float): Int {
+        val list = normalized().stops
+        val x = t.coerceIn(0f, 1f)
+        if (x <= list.first().position) return list.first().color
+        if (x >= list.last().position) return list.last().color
+        for (i in 0 until list.lastIndex) {
+            val a = list[i]
+            val b = list[i + 1]
+            if (x <= b.position) {
+                val span = b.position - a.position
+                val frac = if (span <= 0.0001f) 0f else ((x - a.position) / span).coerceIn(0f, 1f)
+                return lerpArgb(a.color, b.color, frac)
+            }
+        }
+        return list.last().color
+    }
+
+    fun toLinearColorsAndPositions(): Pair<IntArray, FloatArray> {
+        val list = normalized().stops
+        val colors = ArrayList<Int>(list.size + 2)
+        val positions = ArrayList<Float>(list.size + 2)
+        if (list.first().position > 0.001f) {
+            colors += list.first().color
+            positions += 0f
+        }
+        for (stop in list) {
+            colors += stop.color
+            positions += stop.position
+        }
+        if (list.last().position < 0.999f) {
+            colors += list.last().color
+            positions += 1f
+        }
+        return colors.toIntArray() to positions.toFloatArray()
+    }
+
+    fun toOpenArcSweepColorsAndPositions(
+        startFrac: Float = 0.125f,
+        endFrac: Float = 0.875f,
+    ): Pair<IntArray, FloatArray> {
+        val list = normalized().stops
+        val span = endFrac - startFrac
+        val colors = IntArray(list.size + 2)
+        val positions = FloatArray(list.size + 2)
+        colors[0] = list.first().color
+        positions[0] = 0f
+        for (i in list.indices) {
+            colors[i + 1] = list[i].color
+            positions[i + 1] = (startFrac + list[i].position * span).coerceIn(startFrac, endFrac)
+        }
+        colors[colors.lastIndex] = list.last().color
+        positions[positions.lastIndex] = 1f
+        return colors to positions
+    }
+
+    fun toFullRingSweepColorsAndPositions(): Pair<IntArray, FloatArray> {
+        val list = normalized().stops
+        val colors = IntArray(list.size + 1)
+        val positions = FloatArray(list.size + 1)
+        for (i in list.indices) {
+            colors[i] = list[i].color
+            positions[i] = (list[i].position * 0.88f).coerceIn(0f, 0.88f)
+        }
+        colors[colors.lastIndex] = list.first().color
+        positions[positions.lastIndex] = 1f
+        return colors to positions
+    }
+
+    fun spaceEvenly(): CustomGradient {
+        val list = normalized().stops
+        val lastIdx = list.lastIndex.coerceAtLeast(1)
+        return CustomGradient(
+            list.mapIndexed { idx, stop ->
+                GradientStop(idx.toFloat() / lastIdx.toFloat(), stop.color)
+            },
+        )
+    }
+
+    fun encode(): String = normalized().stops.joinToString(",") { stop ->
+        String.format(java.util.Locale.US, "%.3f:%08X", stop.position, stop.color)
+    }
+
+    companion object {
+        const val MIN_STOPS = 2
+        const val MAX_STOPS = 6
+
+        val DEFAULT_TEMPERATURE = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFF3DA5FF.toInt()),
+                GradientStop(0.33f, 0xFF5EE38A.toInt()),
+                GradientStop(0.66f, 0xFFFFD147.toInt()),
+                GradientStop(1.00f, 0xFFFF5A36.toInt()),
+            ),
+        )
+
+        val DEFAULT_LOAD = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFF34C759.toInt()),
+                GradientStop(0.50f, 0xFFFFD60A.toInt()),
+                GradientStop(0.78f, 0xFFFF9500.toInt()),
+                GradientStop(1.00f, 0xFFFF3B30.toInt()),
+            ),
+        )
+
+        val DEFAULT_WIND = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFF6EC6FF.toInt()),
+                GradientStop(0.38f, 0xFF6EE7B7.toInt()),
+                GradientStop(0.72f, 0xFFFFD166.toInt()),
+                GradientStop(1.00f, 0xFFFF595E.toInt()),
+            ),
+        )
+
+        val DEFAULT_WALLET = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFFEA4335.toInt()),
+                GradientStop(0.52f, 0xFFFBBC04.toInt()),
+                GradientStop(1.00f, 0xFF34A853.toInt()),
+            ),
+        )
+
+        val DEFAULT_BATTERY = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFF34C759.toInt()),
+                GradientStop(0.55f, 0xFF30D158.toInt()),
+                GradientStop(1.00f, 0xFF64D2FF.toInt()),
+            ),
+        )
+
+        val DEFAULT_PROGRESS = CustomGradient(
+            listOf(
+                GradientStop(0.00f, 0xFF38BDF8.toInt()),
+                GradientStop(0.50f, 0xFF818CF8.toInt()),
+                GradientStop(1.00f, 0xFFC084FC.toInt()),
+            ),
+        )
+
+        val PRESETS: List<Pair<String, CustomGradient>> = listOf(
+            "Aurora" to CustomGradient(
+                listOf(
+                    GradientStop(0.00f, 0xFF34D399.toInt()),
+                    GradientStop(0.50f, 0xFF38BDF8.toInt()),
+                    GradientStop(1.00f, 0xFFA855F7.toInt()),
+                ),
+            ),
+            "Sunset" to CustomGradient(
+                listOf(
+                    GradientStop(0.00f, 0xFFFF5F6D.toInt()),
+                    GradientStop(0.50f, 0xFFFF9966.toInt()),
+                    GradientStop(1.00f, 0xFFFFC371.toInt()),
+                ),
+            ),
+            "Ocean" to CustomGradient(
+                listOf(
+                    GradientStop(0.00f, 0xFF0EA5E9.toInt()),
+                    GradientStop(0.55f, 0xFF2563EB.toInt()),
+                    GradientStop(1.00f, 0xFF6366F1.toInt()),
+                ),
+            ),
+            "Neon" to CustomGradient(
+                listOf(
+                    GradientStop(0.00f, 0xFF22D3EE.toInt()),
+                    GradientStop(0.50f, 0xFFC084FC.toInt()),
+                    GradientStop(1.00f, 0xFFF472B6.toInt()),
+                ),
+            ),
+            "Candy" to CustomGradient(
+                listOf(
+                    GradientStop(0.00f, 0xFFFF6B9D.toInt()),
+                    GradientStop(0.50f, 0xFFFFC75F.toInt()),
+                    GradientStop(1.00f, 0xFF4FD1C5.toInt()),
+                ),
+            ),
+        )
+
+        fun decode(raw: String?, fallback: CustomGradient): CustomGradient {
+            if (raw.isNullOrBlank()) return fallback
+            val parsed = raw.split(',').mapNotNull { token ->
+                val colon = token.indexOf(':')
+                if (colon <= 0 || colon >= token.lastIndex) return@mapNotNull null
+                val pos = token.substring(0, colon).trim().toFloatOrNull() ?: return@mapNotNull null
+                val argb = token.substring(colon + 1).trim().toLongOrNull(16)?.toInt() ?: return@mapNotNull null
+                GradientStop(pos.coerceIn(0f, 1f), argb)
+            }
+            return if (parsed.size >= MIN_STOPS) CustomGradient(parsed).normalized() else fallback
+        }
+
+        private fun lerpArgb(start: Int, end: Int, t: Float): Int {
+            val f = t.coerceIn(0f, 1f)
+            val a = (Color.alpha(start) + (Color.alpha(end) - Color.alpha(start)) * f).roundToInt().coerceIn(0, 255)
+            val r = (Color.red(start) + (Color.red(end) - Color.red(start)) * f).roundToInt().coerceIn(0, 255)
+            val g = (Color.green(start) + (Color.green(end) - Color.green(start)) * f).roundToInt().coerceIn(0, 255)
+            val b = (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * f).roundToInt().coerceIn(0, 255)
+            return Color.argb(a, r, g, b)
+        }
     }
 }
 
@@ -459,11 +724,13 @@ data class WhatWidgetSettings(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val temperatureShowDegree: Boolean = true,
     val temperatureGaugeColor: GaugeColorMode = GaugeColorMode.DEFAULT,
+    val temperatureGradient: CustomGradient = CustomGradient.DEFAULT_TEMPERATURE,
     val windStyle: WindStyle = WindStyle.RING,
     val windUnit: WindSpeedUnit = WindSpeedUnit.KMH,
     val windArrowColor: GaugeColorMode = GaugeColorMode.DEFAULT,
     val windRingColorMode: WindRingColorMode = WindRingColorMode.ORANGE,
     val windRingCustomColor: Int = DEFAULT_WIND_RING_ORANGE,
+    val windGradient: CustomGradient = CustomGradient.DEFAULT_WIND,
     val sunPathShowSky: Boolean = true,
     val sunPathCircularSky: Boolean = false,
     val sunPathNightGraph: Boolean = true,
@@ -478,13 +745,21 @@ data class WhatWidgetSettings(
     val sunMapShowLocationDot: Boolean = true,
     val sunMapShowSunMarker: Boolean = true,
     val walletIconStyle: WalletIconStyle = WalletIconStyle.MONOCHROME,
+    val walletGradient: CustomGradient = CustomGradient.DEFAULT_WALLET,
+    val walletBackCardMode: WalletBackCardMode = WalletBackCardMode.FOLLOW_FIRST,
+    val walletBackCardAdjustDarknessOpacity: Boolean = false,
+    val walletBackCardDarkness: Float = 0.30f,
+    val walletBackCardOpacity: Float = 1.0f,
+    val walletBackCardColor: Int = DEFAULT_WALLET_BACK_BLUE,
+    val walletBackCardGradient: CustomGradient = CustomGradient.DEFAULT_WALLET,
     val yearProgressStyle: YearProgressStyle = YearProgressStyle.DOT_MATRIX,
     val yearProgressSpan: ProgressSpan = ProgressSpan.YEAR,
     val yearTitleMode: YearTitleMode = YearTitleMode.AUTO,
     val yearMetricMode: ProgressMetricMode = ProgressMetricMode.PERCENT,
     val yearSubtitleMode: ProgressSubtitleMode = ProgressSubtitleMode.AUTO,
-    val yearCustomFillColor: Boolean = false,
+    val yearFillColorMode: YearFillColorMode = YearFillColorMode.DEFAULT,
     val yearFillColor: Int = Color.WHITE,
+    val yearGradient: CustomGradient = CustomGradient.DEFAULT_PROGRESS,
     val yearCustomTrackColor: Boolean = false,
     val yearTrackColor: Int = DEFAULT_YEAR_TRACK,
     val yearCustomTextColor: Boolean = false,
@@ -492,16 +767,20 @@ data class WhatWidgetSettings(
     val cpuShowPercent: Boolean = true,
     val cpuGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
     val cpuGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val cpuGradient: CustomGradient = CustomGradient.DEFAULT_LOAD,
     val ramShowPercent: Boolean = true,
     val ramGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
     val ramGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val ramGradient: CustomGradient = CustomGradient.DEFAULT_LOAD,
     val storageShowPercent: Boolean = true,
     val storageGaugeColorMode: SystemGaugeColorMode = SystemGaugeColorMode.LOAD_GRADIENT,
     val storageGaugeCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val storageGradient: CustomGradient = CustomGradient.DEFAULT_LOAD,
     val batteryTimeFormat: BatteryTimeFormat = BatteryTimeFormat.HOURS_MINUTES,
     val batteryShowSubtitle: Boolean = true,
     val batteryBarColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL,
     val batteryBarCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
+    val batteryGradient: CustomGradient = CustomGradient.DEFAULT_BATTERY,
     val brightnessExpandDirection: BrightnessExpandDirection = BrightnessExpandDirection.AUTO,
     val brightnessAutoCollapse: Boolean = true,
     val lockScreenLongPressMenu: Boolean = true,
@@ -527,11 +806,13 @@ data class WhatWidgetSettings(
         editor.putString(KEY_TEMP_UNIT, temperatureUnit.key)
         editor.putBoolean(KEY_TEMP_SHOW_DEGREE, temperatureShowDegree)
         editor.putString(KEY_TEMP_GAUGE_COLOR, temperatureGaugeColor.key)
+        editor.putString(KEY_TEMP_GRADIENT, temperatureGradient.encode())
         editor.putString(KEY_WIND_STYLE, windStyle.key)
         editor.putString(KEY_WIND_UNIT, windUnit.key)
         editor.putString(KEY_WIND_ARROW_COLOR, windArrowColor.key)
         editor.putString(KEY_WIND_RING_COLOR_MODE, windRingColorMode.key)
         editor.putInt(KEY_WIND_RING_CUSTOM_COLOR, windRingCustomColor)
+        editor.putString(KEY_WIND_GRADIENT, windGradient.encode())
         editor.putBoolean(KEY_SUN_SHOW_SKY, sunPathShowSky)
         editor.putBoolean(KEY_SUN_CIRCULAR_SKY, sunPathCircularSky)
         editor.putBoolean(KEY_SUN_NIGHT_GRAPH, sunPathNightGraph)
@@ -546,13 +827,22 @@ data class WhatWidgetSettings(
         editor.putBoolean(KEY_SUN_MAP_SHOW_DOT, sunMapShowLocationDot)
         editor.putBoolean(KEY_SUN_MAP_SHOW_SUN, sunMapShowSunMarker)
         editor.putString(KEY_WALLET_ICON_STYLE, walletIconStyle.key)
+        editor.putString(KEY_WALLET_GRADIENT, walletGradient.encode())
+        editor.putString(KEY_WALLET_BACK_CARD_MODE, walletBackCardMode.key)
+        editor.putBoolean(KEY_WALLET_BACK_CARD_ADJUST, walletBackCardAdjustDarknessOpacity)
+        editor.putFloat(KEY_WALLET_BACK_CARD_DARKNESS, walletBackCardDarkness.coerceIn(0f, 1f))
+        editor.putFloat(KEY_WALLET_BACK_CARD_OPACITY, walletBackCardOpacity.coerceIn(0f, 1f))
+        editor.putInt(KEY_WALLET_BACK_CARD_COLOR, walletBackCardColor)
+        editor.putString(KEY_WALLET_BACK_CARD_GRADIENT, walletBackCardGradient.encode())
         editor.putString(KEY_YEAR_STYLE, yearProgressStyle.key)
         editor.putString(KEY_YEAR_SPAN, yearProgressSpan.key)
         editor.putString(KEY_YEAR_TITLE, yearTitleMode.key)
         editor.putString(KEY_YEAR_METRIC, yearMetricMode.key)
         editor.putString(KEY_YEAR_SUBTITLE, yearSubtitleMode.key)
-        editor.putBoolean(KEY_YEAR_CUSTOM_FILL, yearCustomFillColor)
+        editor.putString(KEY_YEAR_FILL_COLOR_MODE, yearFillColorMode.key)
+        editor.putBoolean(KEY_YEAR_CUSTOM_FILL, yearFillColorMode == YearFillColorMode.CUSTOM_SOLID)
         editor.putInt(KEY_YEAR_FILL_COLOR, yearFillColor)
+        editor.putString(KEY_YEAR_GRADIENT, yearGradient.encode())
         editor.putBoolean(KEY_YEAR_CUSTOM_TRACK, yearCustomTrackColor)
         editor.putInt(KEY_YEAR_TRACK_COLOR, yearTrackColor)
         editor.putBoolean(KEY_YEAR_CUSTOM_TEXT, yearCustomTextColor)
@@ -560,16 +850,20 @@ data class WhatWidgetSettings(
         editor.putBoolean(KEY_CPU_SHOW_PERCENT, cpuShowPercent)
         editor.putString(KEY_CPU_GAUGE_COLOR_MODE, cpuGaugeColorMode.key)
         editor.putInt(KEY_CPU_GAUGE_CUSTOM_COLOR, cpuGaugeCustomColor)
+        editor.putString(KEY_CPU_GRADIENT, cpuGradient.encode())
         editor.putBoolean(KEY_RAM_SHOW_PERCENT, ramShowPercent)
         editor.putString(KEY_RAM_GAUGE_COLOR_MODE, ramGaugeColorMode.key)
         editor.putInt(KEY_RAM_GAUGE_CUSTOM_COLOR, ramGaugeCustomColor)
+        editor.putString(KEY_RAM_GRADIENT, ramGradient.encode())
         editor.putBoolean(KEY_STORAGE_SHOW_PERCENT, storageShowPercent)
         editor.putString(KEY_STORAGE_GAUGE_COLOR_MODE, storageGaugeColorMode.key)
         editor.putInt(KEY_STORAGE_GAUGE_CUSTOM_COLOR, storageGaugeCustomColor)
+        editor.putString(KEY_STORAGE_GRADIENT, storageGradient.encode())
         editor.putString(KEY_BATTERY_TIME_FORMAT, batteryTimeFormat.key)
         editor.putBoolean(KEY_BATTERY_SHOW_SUBTITLE, batteryShowSubtitle)
         editor.putString(KEY_BATTERY_BAR_COLOR_MODE, batteryBarColorMode.key)
         editor.putInt(KEY_BATTERY_BAR_CUSTOM_COLOR, batteryBarCustomColor)
+        editor.putString(KEY_BATTERY_GRADIENT, batteryGradient.encode())
         editor.putString(KEY_BRIGHTNESS_EXPAND_DIR, brightnessExpandDirection.key)
         editor.putBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, brightnessAutoCollapse)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
@@ -596,11 +890,13 @@ data class WhatWidgetSettings(
         const val KEY_TEMP_UNIT = "temperature_unit"
         const val KEY_TEMP_SHOW_DEGREE = "temperature_show_degree"
         const val KEY_TEMP_GAUGE_COLOR = "temperature_gauge_color"
+        const val KEY_TEMP_GRADIENT = "temperature_gradient"
         const val KEY_WIND_STYLE = "wind_style"
         const val KEY_WIND_UNIT = "wind_unit"
         const val KEY_WIND_ARROW_COLOR = "wind_arrow_color"
         const val KEY_WIND_RING_COLOR_MODE = "wind_ring_color_mode"
         const val KEY_WIND_RING_CUSTOM_COLOR = "wind_ring_custom_color"
+        const val KEY_WIND_GRADIENT = "wind_gradient"
         const val KEY_SUN_SHOW_SKY = "sun_path_show_sky"
         const val KEY_SUN_CIRCULAR_SKY = "sun_path_circular_sky"
         const val KEY_SUN_NIGHT_GRAPH = "sun_path_night_graph"
@@ -615,13 +911,24 @@ data class WhatWidgetSettings(
         const val KEY_SUN_MAP_SHOW_DOT = "sun_map_show_location_dot"
         const val KEY_SUN_MAP_SHOW_SUN = "sun_map_show_sun_marker"
         const val KEY_WALLET_ICON_STYLE = "wallet_icon_style"
+        const val KEY_WALLET_GRADIENT = "wallet_gradient"
+        const val KEY_WALLET_BACK_CARD_MODE = "wallet_back_card_mode"
+        const val KEY_WALLET_BACK_CARD_ADJUST = "wallet_back_card_adjust"
+        const val KEY_WALLET_BACK_CARD_DARKER = "wallet_back_card_darker"
+        const val KEY_WALLET_BACK_CARD_DARKNESS = "wallet_back_card_darkness"
+        const val KEY_WALLET_BACK_CARD_OPACITY = "wallet_back_card_opacity"
+        const val KEY_WALLET_BACK_CARD_COLOR = "wallet_back_card_color"
+        const val KEY_WALLET_BACK_CARD_GRADIENT = "wallet_back_card_gradient"
+        const val DEFAULT_WALLET_BACK_BLUE = 0xFF4285F4.toInt()
         const val KEY_YEAR_STYLE = "year_progress_style"
         const val KEY_YEAR_SPAN = "year_progress_span"
         const val KEY_YEAR_TITLE = "year_progress_title"
         const val KEY_YEAR_METRIC = "year_progress_metric"
         const val KEY_YEAR_SUBTITLE = "year_progress_subtitle"
+        const val KEY_YEAR_FILL_COLOR_MODE = "year_progress_fill_color_mode"
         const val KEY_YEAR_CUSTOM_FILL = "year_progress_custom_fill"
         const val KEY_YEAR_FILL_COLOR = "year_progress_fill_color"
+        const val KEY_YEAR_GRADIENT = "year_progress_gradient"
         const val KEY_YEAR_CUSTOM_TRACK = "year_progress_custom_track"
         const val KEY_YEAR_TRACK_COLOR = "year_progress_track_color"
         const val KEY_YEAR_CUSTOM_TEXT = "year_progress_custom_text"
@@ -629,16 +936,20 @@ data class WhatWidgetSettings(
         const val KEY_CPU_SHOW_PERCENT = "cpu_show_percent"
         const val KEY_CPU_GAUGE_COLOR_MODE = "cpu_gauge_color_mode"
         const val KEY_CPU_GAUGE_CUSTOM_COLOR = "cpu_gauge_custom_color"
+        const val KEY_CPU_GRADIENT = "cpu_gradient"
         const val KEY_RAM_SHOW_PERCENT = "ram_show_percent"
         const val KEY_RAM_GAUGE_COLOR_MODE = "ram_gauge_color_mode"
         const val KEY_RAM_GAUGE_CUSTOM_COLOR = "ram_gauge_custom_color"
+        const val KEY_RAM_GRADIENT = "ram_gradient"
         const val KEY_STORAGE_SHOW_PERCENT = "storage_show_percent"
         const val KEY_STORAGE_GAUGE_COLOR_MODE = "storage_gauge_color_mode"
         const val KEY_STORAGE_GAUGE_CUSTOM_COLOR = "storage_gauge_custom_color"
+        const val KEY_STORAGE_GRADIENT = "storage_gradient"
         const val KEY_BATTERY_TIME_FORMAT = "battery_time_format"
         const val KEY_BATTERY_SHOW_SUBTITLE = "battery_show_subtitle"
         const val KEY_BATTERY_BAR_COLOR_MODE = "battery_bar_color_mode"
         const val KEY_BATTERY_BAR_CUSTOM_COLOR = "battery_bar_custom_color"
+        const val KEY_BATTERY_GRADIENT = "battery_gradient"
         const val KEY_BRIGHTNESS_EXPAND_DIR = "brightness_expand_direction"
         const val KEY_BRIGHTNESS_AUTO_COLLAPSE = "brightness_auto_collapse"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
@@ -715,11 +1026,19 @@ data class WhatWidgetSettings(
                     temperatureUnit = TemperatureUnit.of(prefs.getString(KEY_TEMP_UNIT, null)),
                     temperatureShowDegree = prefs.getBoolean(KEY_TEMP_SHOW_DEGREE, true),
                     temperatureGaugeColor = GaugeColorMode.of(prefs.getString(KEY_TEMP_GAUGE_COLOR, null)),
+                    temperatureGradient = CustomGradient.decode(
+                        prefs.getString(KEY_TEMP_GRADIENT, null),
+                        CustomGradient.DEFAULT_TEMPERATURE,
+                    ),
                     windStyle = WindStyle.of(prefs.getString(KEY_WIND_STYLE, null)),
                     windUnit = WindSpeedUnit.of(prefs.getString(KEY_WIND_UNIT, null)),
                     windArrowColor = GaugeColorMode.of(prefs.getString(KEY_WIND_ARROW_COLOR, null)),
                     windRingColorMode = WindRingColorMode.of(prefs.getString(KEY_WIND_RING_COLOR_MODE, null)),
                     windRingCustomColor = prefs.getInt(KEY_WIND_RING_CUSTOM_COLOR, DEFAULT_WIND_RING_ORANGE),
+                    windGradient = CustomGradient.decode(
+                        prefs.getString(KEY_WIND_GRADIENT, null),
+                        CustomGradient.DEFAULT_WIND,
+                    ),
                     sunPathShowSky = prefs.getBoolean(KEY_SUN_SHOW_SKY, true),
                     sunPathCircularSky = prefs.getBoolean(KEY_SUN_CIRCULAR_SKY, false),
                     sunPathNightGraph = prefs.getBoolean(KEY_SUN_NIGHT_GRAPH, true),
@@ -734,13 +1053,42 @@ data class WhatWidgetSettings(
                     sunMapShowLocationDot = prefs.getBoolean(KEY_SUN_MAP_SHOW_DOT, true),
                     sunMapShowSunMarker = prefs.getBoolean(KEY_SUN_MAP_SHOW_SUN, true),
                     walletIconStyle = WalletIconStyle.of(prefs.getString(KEY_WALLET_ICON_STYLE, null)),
+                    walletGradient = CustomGradient.decode(
+                        prefs.getString(KEY_WALLET_GRADIENT, null),
+                        CustomGradient.DEFAULT_WALLET,
+                    ),
+                    walletBackCardMode = WalletBackCardMode.of(prefs.getString(KEY_WALLET_BACK_CARD_MODE, null)),
+                    walletBackCardAdjustDarknessOpacity = prefs.getBoolean(KEY_WALLET_BACK_CARD_ADJUST, false),
+                    walletBackCardDarkness = if (prefs.contains(KEY_WALLET_BACK_CARD_DARKNESS)) {
+                        prefs.getFloat(KEY_WALLET_BACK_CARD_DARKNESS, 0.30f).coerceIn(0f, 1f)
+                    } else if (prefs.getBoolean(KEY_WALLET_BACK_CARD_DARKER, true)) {
+                        0.30f
+                    } else {
+                        0f
+                    },
+                    walletBackCardOpacity = prefs.getFloat(KEY_WALLET_BACK_CARD_OPACITY, 1.0f).coerceIn(0f, 1f),
+                    walletBackCardColor = prefs.getInt(KEY_WALLET_BACK_CARD_COLOR, DEFAULT_WALLET_BACK_BLUE),
+                    walletBackCardGradient = CustomGradient.decode(
+                        prefs.getString(KEY_WALLET_BACK_CARD_GRADIENT, null),
+                        CustomGradient.DEFAULT_WALLET,
+                    ),
                     yearProgressStyle = YearProgressStyle.of(prefs.getString(KEY_YEAR_STYLE, null)),
                     yearProgressSpan = ProgressSpan.of(prefs.getString(KEY_YEAR_SPAN, null)),
                     yearTitleMode = YearTitleMode.of(prefs.getString(KEY_YEAR_TITLE, null)),
                     yearMetricMode = ProgressMetricMode.of(prefs.getString(KEY_YEAR_METRIC, null)),
                     yearSubtitleMode = ProgressSubtitleMode.of(prefs.getString(KEY_YEAR_SUBTITLE, null)),
-                    yearCustomFillColor = prefs.getBoolean(KEY_YEAR_CUSTOM_FILL, false),
+                    yearFillColorMode = if (prefs.contains(KEY_YEAR_FILL_COLOR_MODE)) {
+                        YearFillColorMode.of(prefs.getString(KEY_YEAR_FILL_COLOR_MODE, null))
+                    } else if (prefs.getBoolean(KEY_YEAR_CUSTOM_FILL, false)) {
+                        YearFillColorMode.CUSTOM_SOLID
+                    } else {
+                        YearFillColorMode.DEFAULT
+                    },
                     yearFillColor = prefs.getInt(KEY_YEAR_FILL_COLOR, Color.WHITE),
+                    yearGradient = CustomGradient.decode(
+                        prefs.getString(KEY_YEAR_GRADIENT, null),
+                        CustomGradient.DEFAULT_PROGRESS,
+                    ),
                     yearCustomTrackColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TRACK, false),
                     yearTrackColor = prefs.getInt(KEY_YEAR_TRACK_COLOR, DEFAULT_YEAR_TRACK),
                     yearCustomTextColor = prefs.getBoolean(KEY_YEAR_CUSTOM_TEXT, false),
@@ -748,16 +1096,32 @@ data class WhatWidgetSettings(
                     cpuShowPercent = prefs.getBoolean(KEY_CPU_SHOW_PERCENT, true),
                     cpuGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_CPU_GAUGE_COLOR_MODE, null)),
                     cpuGaugeCustomColor = prefs.getInt(KEY_CPU_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    cpuGradient = CustomGradient.decode(
+                        prefs.getString(KEY_CPU_GRADIENT, null),
+                        CustomGradient.DEFAULT_LOAD,
+                    ),
                     ramShowPercent = prefs.getBoolean(KEY_RAM_SHOW_PERCENT, true),
                     ramGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_RAM_GAUGE_COLOR_MODE, null)),
                     ramGaugeCustomColor = prefs.getInt(KEY_RAM_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    ramGradient = CustomGradient.decode(
+                        prefs.getString(KEY_RAM_GRADIENT, null),
+                        CustomGradient.DEFAULT_LOAD,
+                    ),
                     storageShowPercent = prefs.getBoolean(KEY_STORAGE_SHOW_PERCENT, true),
                     storageGaugeColorMode = SystemGaugeColorMode.of(prefs.getString(KEY_STORAGE_GAUGE_COLOR_MODE, null)),
                     storageGaugeCustomColor = prefs.getInt(KEY_STORAGE_GAUGE_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    storageGradient = CustomGradient.decode(
+                        prefs.getString(KEY_STORAGE_GRADIENT, null),
+                        CustomGradient.DEFAULT_LOAD,
+                    ),
                     batteryTimeFormat = BatteryTimeFormat.of(prefs.getString(KEY_BATTERY_TIME_FORMAT, null)),
                     batteryShowSubtitle = prefs.getBoolean(KEY_BATTERY_SHOW_SUBTITLE, true),
                     batteryBarColorMode = BatteryBarColorMode.of(prefs.getString(KEY_BATTERY_BAR_COLOR_MODE, null)),
                     batteryBarCustomColor = prefs.getInt(KEY_BATTERY_BAR_CUSTOM_COLOR, DEFAULT_SYSTEM_GAUGE_GREEN),
+                    batteryGradient = CustomGradient.decode(
+                        prefs.getString(KEY_BATTERY_GRADIENT, null),
+                        CustomGradient.DEFAULT_BATTERY,
+                    ),
                     brightnessExpandDirection = BrightnessExpandDirection.of(prefs.getString(KEY_BRIGHTNESS_EXPAND_DIR, null)),
                     brightnessAutoCollapse = prefs.getBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, true),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),

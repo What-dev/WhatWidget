@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -50,12 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.whatdev.whatwidget.BatteryBarColorMode
 import com.whatdev.whatwidget.BatteryTimeFormat
 import com.whatdev.whatwidget.BrightnessExpandDirection
 import com.whatdev.whatwidget.CardShape
+import com.whatdev.whatwidget.CustomGradient
 import com.whatdev.whatwidget.FlashlightBrightnessMode
 import com.whatdev.whatwidget.GaugeColorMode
 import com.whatdev.whatwidget.OtherWidgetsMode
@@ -65,12 +69,14 @@ import com.whatdev.whatwidget.ProgressSubtitleMode
 import com.whatdev.whatwidget.SunMapThemeMode
 import com.whatdev.whatwidget.SystemGaugeColorMode
 import com.whatdev.whatwidget.TemperatureUnit
+import com.whatdev.whatwidget.WalletBackCardMode
 import com.whatdev.whatwidget.WalletIconStyle
 import com.whatdev.whatwidget.WhatWidgetSettings
 import com.whatdev.whatwidget.WidgetKind
 import com.whatdev.whatwidget.WindRingColorMode
 import com.whatdev.whatwidget.WindSpeedUnit
 import com.whatdev.whatwidget.WindStyle
+import com.whatdev.whatwidget.YearFillColorMode
 import com.whatdev.whatwidget.YearProgressStyle
 import com.whatdev.whatwidget.YearTitleMode
 import io.github.suqi8.coui.kmp.basic.Button
@@ -243,11 +249,13 @@ internal fun WidgetsTab(
                             showPercent = settings.cpuShowPercent,
                             colorMode = settings.cpuGaugeColorMode,
                             customColor = settings.cpuGaugeCustomColor,
+                            customGradient = settings.cpuGradient,
                             settings = settings,
                             colors = colors,
                             onShowPercentChange = { onUpdateSettings(settings.copy(cpuShowPercent = it)) },
                             onColorModeChange = { onUpdateSettings(settings.copy(cpuGaugeColorMode = it)) },
                             onCustomColorChange = { onUpdateSettings(settings.copy(cpuGaugeCustomColor = it)) },
+                            onGradientChange = { onUpdateSettings(settings.copy(cpuGradient = it)) },
                             onUpdateSettings = onUpdateSettings,
                         )
                         WidgetPage.RAM -> SystemGaugeSettings(
@@ -256,11 +264,13 @@ internal fun WidgetsTab(
                             showPercent = settings.ramShowPercent,
                             colorMode = settings.ramGaugeColorMode,
                             customColor = settings.ramGaugeCustomColor,
+                            customGradient = settings.ramGradient,
                             settings = settings,
                             colors = colors,
                             onShowPercentChange = { onUpdateSettings(settings.copy(ramShowPercent = it)) },
                             onColorModeChange = { onUpdateSettings(settings.copy(ramGaugeColorMode = it)) },
                             onCustomColorChange = { onUpdateSettings(settings.copy(ramGaugeCustomColor = it)) },
+                            onGradientChange = { onUpdateSettings(settings.copy(ramGradient = it)) },
                             onUpdateSettings = onUpdateSettings,
                         )
                         WidgetPage.STORAGE -> SystemGaugeSettings(
@@ -269,11 +279,13 @@ internal fun WidgetsTab(
                             showPercent = settings.storageShowPercent,
                             colorMode = settings.storageGaugeColorMode,
                             customColor = settings.storageGaugeCustomColor,
+                            customGradient = settings.storageGradient,
                             settings = settings,
                             colors = colors,
                             onShowPercentChange = { onUpdateSettings(settings.copy(storageShowPercent = it)) },
                             onColorModeChange = { onUpdateSettings(settings.copy(storageGaugeColorMode = it)) },
                             onCustomColorChange = { onUpdateSettings(settings.copy(storageGaugeCustomColor = it)) },
+                            onGradientChange = { onUpdateSettings(settings.copy(storageGradient = it)) },
                             onUpdateSettings = onUpdateSettings,
                         )
                         WidgetPage.BATTERY_TIME -> BatteryTimeSettings(settings, colors, onUpdateSettings)
@@ -410,6 +422,15 @@ private fun TemperatureSettings(
         onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(temperatureGaugeColor = barModes[idx])) },
         modifier = Modifier.fillMaxWidth(),
     )
+
+    if (settings.temperatureGaugeColor == GaugeColorMode.CUSTOM_GRADIENT) {
+        GradientEditorSection(
+            gradient = settings.temperatureGradient,
+            defaultGradient = CustomGradient.DEFAULT_TEMPERATURE,
+            colors = colors,
+            onGradientChange = { onUpdateSettings(settings.copy(temperatureGradient = it)) },
+        )
+    }
 
     HorizontalDivider()
 
@@ -614,13 +635,13 @@ private fun WindSettings(
     )
 
     if (settings.windStyle == WindStyle.RING) {
-        Text("Ring Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
-        val ringModes = WindRingColorMode.entries
-        SegmentButton(
-            items = ringModes.map { it.label },
-            selectedIndex = settings.windRingColorMode.ordinal,
-            onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(windRingColorMode = ringModes[idx])) },
-            modifier = Modifier.fillMaxWidth(),
+        DropdownSelectorRow(
+            title = "Ring Color",
+            options = WindRingColorMode.entries,
+            selected = settings.windRingColorMode,
+            labelOf = { it.label },
+            colors = colors,
+            onSelect = { onUpdateSettings(settings.copy(windRingColorMode = it)) },
         )
         if (settings.windRingColorMode == WindRingColorMode.CUSTOM) {
             ColorPickerSection(
@@ -630,6 +651,13 @@ private fun WindSettings(
                 isForeground = true,
                 colors = colors,
                 onColorChange = { onUpdateSettings(settings.copy(windRingCustomColor = it)) },
+            )
+        } else if (settings.windRingColorMode == WindRingColorMode.CUSTOM_GRADIENT) {
+            GradientEditorSection(
+                gradient = settings.windGradient,
+                defaultGradient = CustomGradient.DEFAULT_WIND,
+                colors = colors,
+                onGradientChange = { onUpdateSettings(settings.copy(windGradient = it)) },
             )
         }
     } else {
@@ -641,6 +669,14 @@ private fun WindSettings(
             onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(windArrowColor = colorModes[idx])) },
             modifier = Modifier.fillMaxWidth(),
         )
+        if (settings.windArrowColor == GaugeColorMode.CUSTOM_GRADIENT) {
+            GradientEditorSection(
+                gradient = settings.windGradient,
+                defaultGradient = CustomGradient.DEFAULT_WIND,
+                colors = colors,
+                onGradientChange = { onUpdateSettings(settings.copy(windGradient = it)) },
+            )
+        }
     }
 
     HorizontalDivider()
@@ -665,11 +701,13 @@ private fun SystemGaugeSettings(
     showPercent: Boolean,
     colorMode: SystemGaugeColorMode,
     customColor: Int,
+    customGradient: CustomGradient,
     settings: WhatWidgetSettings,
     colors: WhatWidgetColors,
     onShowPercentChange: (Boolean) -> Unit,
     onColorModeChange: (SystemGaugeColorMode) -> Unit,
     onCustomColorChange: (Int) -> Unit,
+    onGradientChange: (CustomGradient) -> Unit,
     onUpdateSettings: (WhatWidgetSettings) -> Unit,
 ) {
     Text(
@@ -686,13 +724,13 @@ private fun SystemGaugeSettings(
         onCheckedChange = onShowPercentChange,
     )
 
-    Text("Gauge Bar Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
-    val barModes = SystemGaugeColorMode.entries
-    SegmentButton(
-        items = barModes.map { it.label },
-        selectedIndex = colorMode.ordinal,
-        onSelectedIndexChange = { idx -> onColorModeChange(barModes[idx]) },
-        modifier = Modifier.fillMaxWidth(),
+    DropdownSelectorRow(
+        title = "Gauge Bar Color",
+        options = SystemGaugeColorMode.entries,
+        selected = colorMode,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = onColorModeChange,
     )
 
     if (colorMode == SystemGaugeColorMode.CUSTOM) {
@@ -703,6 +741,13 @@ private fun SystemGaugeSettings(
             isForeground = true,
             colors = colors,
             onColorChange = onCustomColorChange,
+        )
+    } else if (colorMode == SystemGaugeColorMode.CUSTOM_GRADIENT) {
+        GradientEditorSection(
+            gradient = customGradient,
+            defaultGradient = CustomGradient.DEFAULT_LOAD,
+            colors = colors,
+            onGradientChange = onGradientChange,
         )
     }
 
@@ -746,13 +791,13 @@ private fun BatteryTimeSettings(
         onCheckedChange = { onUpdateSettings(settings.copy(batteryShowSubtitle = it)) },
     )
 
-    Text("Progress Bar Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
-    val barModes = BatteryBarColorMode.entries
-    SegmentButton(
-        items = barModes.map { it.label },
-        selectedIndex = settings.batteryBarColorMode.ordinal,
-        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(batteryBarColorMode = barModes[idx])) },
-        modifier = Modifier.fillMaxWidth(),
+    DropdownSelectorRow(
+        title = "Progress Bar Color",
+        options = BatteryBarColorMode.entries,
+        selected = settings.batteryBarColorMode,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(batteryBarColorMode = it)) },
     )
 
     if (settings.batteryBarColorMode == BatteryBarColorMode.CUSTOM) {
@@ -763,6 +808,13 @@ private fun BatteryTimeSettings(
             isForeground = true,
             colors = colors,
             onColorChange = { onUpdateSettings(settings.copy(batteryBarCustomColor = it)) },
+        )
+    } else if (settings.batteryBarColorMode == BatteryBarColorMode.CUSTOM_GRADIENT) {
+        GradientEditorSection(
+            gradient = settings.batteryGradient,
+            defaultGradient = CustomGradient.DEFAULT_BATTERY,
+            colors = colors,
+            onGradientChange = { onUpdateSettings(settings.copy(batteryGradient = it)) },
         )
     }
 
@@ -797,6 +849,102 @@ private fun WalletSettings(
         onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(walletIconStyle = styles[idx])) },
         modifier = Modifier.fillMaxWidth(),
     )
+
+    if (settings.walletIconStyle == WalletIconStyle.CUSTOM_GRADIENT) {
+        GradientEditorSection(
+            gradient = settings.walletGradient,
+            defaultGradient = CustomGradient.DEFAULT_WALLET,
+            colors = colors,
+            onGradientChange = { onUpdateSettings(settings.copy(walletGradient = it)) },
+        )
+
+        HorizontalDivider()
+
+        Text("Top Card Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+        val backModes = WalletBackCardMode.entries
+        SegmentButton(
+            items = backModes.map { it.label },
+            selectedIndex = settings.walletBackCardMode.ordinal,
+            onSelectedIndexChange = { idx ->
+                onUpdateSettings(settings.copy(walletBackCardMode = backModes[idx]))
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        when (settings.walletBackCardMode) {
+            WalletBackCardMode.FOLLOW_FIRST -> Unit
+
+            WalletBackCardMode.CUSTOM_COLOR -> {
+                ColorPickerSection(
+                    label = "Top card color",
+                    color = settings.walletBackCardColor,
+                    allowAlpha = false,
+                    isForeground = true,
+                    colors = colors,
+                    onColorChange = { onUpdateSettings(settings.copy(walletBackCardColor = it)) },
+                )
+            }
+
+            WalletBackCardMode.CUSTOM_GRADIENT -> {
+                GradientEditorSection(
+                    gradient = settings.walletBackCardGradient,
+                    defaultGradient = CustomGradient.DEFAULT_WALLET,
+                    colors = colors,
+                    onGradientChange = { onUpdateSettings(settings.copy(walletBackCardGradient = it)) },
+                )
+            }
+        }
+
+        SettingSwitchRow(
+            title = "Custom Darkness / Opacity",
+            subtitle = "Adjust top card brightness and transparency",
+            checked = settings.walletBackCardAdjustDarknessOpacity,
+            colors = colors,
+            onCheckedChange = {
+                onUpdateSettings(settings.copy(walletBackCardAdjustDarknessOpacity = it))
+            },
+        )
+        if (settings.walletBackCardAdjustDarknessOpacity) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Darkness", fontSize = 13.sp, color = colors.secondary)
+                    Text(
+                        text = "${(settings.walletBackCardDarkness * 100f).roundToInt()}%",
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.primary,
+                    )
+                }
+                Slider(
+                    value = settings.walletBackCardDarkness,
+                    onValueChange = {
+                        onUpdateSettings(settings.copy(walletBackCardDarkness = it.coerceIn(0f, 1f)))
+                    },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Opacity", fontSize = 13.sp, color = colors.secondary)
+                    Text(
+                        text = "${(settings.walletBackCardOpacity * 100f).roundToInt()}%",
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.primary,
+                    )
+                }
+                Slider(
+                    value = settings.walletBackCardOpacity,
+                    onValueChange = {
+                        onUpdateSettings(settings.copy(walletBackCardOpacity = it.coerceIn(0f, 1f)))
+                    },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
 
     HorizontalDivider()
 
@@ -868,13 +1016,15 @@ private fun YearProgressSettings(
 
     HorizontalDivider()
 
-    SettingSwitchRow(
-        title = "Custom Active Fill Color",
-        checked = settings.yearCustomFillColor,
-        colors = colors,
-        onCheckedChange = { onUpdateSettings(settings.copy(yearCustomFillColor = it)) },
+    Text("Active Fill Color", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val fillModes = YearFillColorMode.entries
+    SegmentButton(
+        items = fillModes.map { it.label },
+        selectedIndex = settings.yearFillColorMode.ordinal,
+        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(yearFillColorMode = fillModes[idx])) },
+        modifier = Modifier.fillMaxWidth(),
     )
-    if (settings.yearCustomFillColor) {
+    if (settings.yearFillColorMode == YearFillColorMode.CUSTOM_SOLID) {
         ColorPickerSection(
             label = "Active dots / ticks / bar color",
             color = settings.yearFillColor,
@@ -882,6 +1032,13 @@ private fun YearProgressSettings(
             isForeground = true,
             colors = colors,
             onColorChange = { onUpdateSettings(settings.copy(yearFillColor = it)) },
+        )
+    } else if (settings.yearFillColorMode == YearFillColorMode.CUSTOM_GRADIENT) {
+        GradientEditorSection(
+            gradient = settings.yearGradient,
+            defaultGradient = CustomGradient.DEFAULT_PROGRESS,
+            colors = colors,
+            onGradientChange = { onUpdateSettings(settings.copy(yearGradient = it)) },
         )
     }
 

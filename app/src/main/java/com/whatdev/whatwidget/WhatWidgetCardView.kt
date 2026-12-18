@@ -18,6 +18,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -28,6 +29,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -36,9 +38,11 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.sin
 
 /** A background drawable that owns native SurfaceFlinger resources and must be released. */
@@ -72,6 +76,7 @@ class WhatWidgetCardView(
     private val systemGaugeView: SystemGaugeView?
     private val batteryTimeView: BatteryTimeView?
     private val brightnessView: BrightnessGlyphView?
+    private val ringerView: RingerGlyphView?
     private var state = WhatWidgetSettings.read(preferences)
     private var materialLayer: View? = null
     private var backgroundAttempts = 0
@@ -117,6 +122,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 flashlightView = FlashlightGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -135,6 +141,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 walletView = WalletGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -153,6 +160,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 textView = TextView(context).apply {
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -178,6 +186,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 temperatureView = TemperatureGaugeView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -196,6 +205,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 windView = WindSpeedView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -214,6 +224,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 sunPathView = SunPathView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -232,6 +243,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 sunMapView = SunMapView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -250,6 +262,7 @@ class WhatWidgetCardView(
                 systemGaugeView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 yearProgressView = YearProgressView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
@@ -271,6 +284,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 batteryTimeView = null
                 brightnessView = null
+                ringerView = null
                 systemGaugeView = SystemGaugeView(context, kind, isAod) { pct ->
                     contentDescription = if (pct != null) "${kind.label} $pct%" else kind.label
                 }.also { view ->
@@ -291,6 +305,7 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 brightnessView = null
+                ringerView = null
                 batteryTimeView = BatteryTimeView(context, isAod) { description ->
                     contentDescription = description
                 }.also { view ->
@@ -311,7 +326,27 @@ class WhatWidgetCardView(
                 yearProgressView = null
                 systemGaugeView = null
                 batteryTimeView = null
+                ringerView = null
                 brightnessView = BrightnessGlyphView(context, isAod).also { view ->
+                    view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                    addView(view, LayoutParams(MATCH, MATCH))
+                }
+                contentDescription = kind.label
+            }
+
+            WidgetKind.SOUND_MODE -> {
+                textView = null
+                flashlightView = null
+                walletView = null
+                temperatureView = null
+                windView = null
+                sunPathView = null
+                sunMapView = null
+                yearProgressView = null
+                systemGaugeView = null
+                batteryTimeView = null
+                brightnessView = null
+                ringerView = RingerGlyphView(context, isAod).also { view ->
                     view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     addView(view, LayoutParams(MATCH, MATCH))
                 }
@@ -366,6 +401,14 @@ class WhatWidgetCardView(
         brightnessView?.setBrightness(clamped)
         if (kind == WidgetKind.BRIGHTNESS) {
             contentDescription = "${kind.label}, ${(clamped * 100f).roundToInt()}%"
+        }
+    }
+
+    /** Updates the active ringer mode rendered on the 1×1 Sound Mode widget. */
+    fun setRingerMode(mode: RingerMode) {
+        ringerView?.setRingerMode(mode)
+        if (kind == WidgetKind.SOUND_MODE) {
+            contentDescription = "${kind.label}, ${mode.label}"
         }
     }
 
@@ -548,8 +591,11 @@ class WhatWidgetCardView(
             barColorMode = state.batteryBarColorMode,
             barCustomColor = state.batteryBarCustomColor,
             customGradient = state.batteryGradient,
+            showHeadphones = state.batteryShowHeadphones,
+            dualStyle = state.batteryDualStyle,
         )
         brightnessView?.setCustomForeground(customColor)
+        ringerView?.setCustomForeground(customColor)
     }
 
     private fun applyText() {
@@ -3672,6 +3718,8 @@ private class BatteryTimeView(
     private var barColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL
     private var barCustomColor: Int = WhatWidgetSettings.DEFAULT_SYSTEM_GAUGE_GREEN
     private var customGradient: CustomGradient = CustomGradient.DEFAULT_BATTERY
+    private var showHeadphones: Boolean = true
+    private var dualStyle: BatteryDualStyle = BatteryDualStyle.DUAL_GAUGES
 
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
@@ -3679,6 +3727,10 @@ private class BatteryTimeView(
     }
     private val percentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val gaugeValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
     private val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3693,8 +3745,18 @@ private class BatteryTimeView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val trackArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val activeArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val rect = RectF()
     private val boltPath = Path()
+    private val iconPath = Path()
+    private val gradientMatrix = Matrix()
 
     fun setPreviewBattery(snapshot: BatterySnapshot?) {
         if (previewSnapshot == snapshot) return
@@ -3711,6 +3773,8 @@ private class BatteryTimeView(
         barColorMode: BatteryBarColorMode,
         barCustomColor: Int,
         customGradient: CustomGradient,
+        showHeadphones: Boolean,
+        dualStyle: BatteryDualStyle,
     ) {
         if (this.shape == shape &&
             this.customForeground == customForeground &&
@@ -3718,7 +3782,9 @@ private class BatteryTimeView(
             this.showSubtitle == showSubtitle &&
             this.barColorMode == barColorMode &&
             this.barCustomColor == barCustomColor &&
-            this.customGradient == customGradient
+            this.customGradient == customGradient &&
+            this.showHeadphones == showHeadphones &&
+            this.dualStyle == dualStyle
         ) return
         this.shape = shape
         this.customForeground = customForeground
@@ -3727,6 +3793,8 @@ private class BatteryTimeView(
         this.barColorMode = barColorMode
         this.barCustomColor = barCustomColor
         this.customGradient = customGradient
+        this.showHeadphones = showHeadphones
+        this.dualStyle = dualStyle
         notifyAndInvalidate()
     }
 
@@ -3778,9 +3846,14 @@ private class BatteryTimeView(
         val desc = if (snap == null) {
             "Battery Time"
         } else {
-            val timePart = buildPrimaryText(snap)
-            val subPart = buildSubtitleText(snap)
-            "Battery ${snap.levelPercent}%, $timePart, $subPart"
+            val audio = if (showHeadphones) snap.audioDevice else null
+            if (audio != null) {
+                "Phone ${snap.levelPercent}%, ${audio.name} ${audio.levelPercent}%"
+            } else {
+                val timePart = buildPrimaryText(snap)
+                val subPart = buildSubtitleText(snap)
+                "Battery ${snap.levelPercent}%, $timePart, $subPart"
+            }
         }
         onDescriptionChanged(desc)
         invalidate()
@@ -3791,13 +3864,23 @@ private class BatteryTimeView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        val snap = previewSnapshot ?: liveSnapshot
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+
+        val audio = if (showHeadphones) snap?.audioDevice else null
+        if (snap != null && audio != null) {
+            when (dualStyle) {
+                BatteryDualStyle.DUAL_GAUGES -> drawDualGauges(canvas, w, h, snap, audio, fgColor)
+                BatteryDualStyle.INLINE_BARS -> drawInlineBars(canvas, w, h, snap, audio, fgColor)
+            }
+            return
+        }
+
         val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
         val right = w - padX
         if (right <= padX) return
 
-        val snap = previewSnapshot ?: liveSnapshot
-        val baseFg = customForeground ?: Color.WHITE
-        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
         val barColor = resolveBarColor(snap, fgColor)
         val trackColor = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.24f)
 
@@ -3895,6 +3978,374 @@ private class BatteryTimeView(
             rect.set(padX, barTop, padX + fillWidth, barBottom)
             canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
             fillPaint.shader = null
+        }
+    }
+
+    private fun drawDualGauges(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        snap: BatterySnapshot,
+        audio: ConnectedAudioBattery,
+        fgColor: Int,
+    ) {
+        // Match 1×1 open-gauge complications (TemperatureGaugeView / SystemGaugeView) 1:1 in
+        // diameter, stroke thickness (0.088f), padding (0.125f), icon scale (0.24f), and font size.
+        val padX = h * if (shape == CardShape.PILL) 0.08f else 0.0f
+        val availW = (w - 2f * padX).coerceAtLeast(1f)
+        val halfW = availW * 0.5f
+        val side = min(h, halfW)
+        if (side <= 0f) return
+
+        val strokeW = side * 0.088f
+        val pad = side * 0.125f + strokeW * 0.5f
+        val radius = (side * 0.5f) - pad
+        val cy = h * 0.5f
+        val leftCx = padX + halfW * 0.5f
+        val rightCx = padX + halfW * 1.5f
+        val iconSize = side * 0.24f
+        val iconCy = cy + radius * 0.84f
+
+        val phoneColor = resolveDeviceBarColor(
+            percent = snap.levelPercent,
+            isChargingOrFull = snap.isCharging || snap.isFull,
+            isPowerSave = snap.isPowerSave,
+            fgColor = fgColor,
+        )
+        drawSingleOpenGauge(
+            canvas = canvas,
+            cx = leftCx,
+            cy = cy,
+            side = side,
+            strokeW = strokeW,
+            radius = radius,
+            percent = snap.levelPercent,
+            fgColor = fgColor,
+            deviceBarColor = phoneColor,
+        )
+        drawPhoneIcon(
+            canvas = canvas,
+            cx = leftCx,
+            cy = iconCy,
+            size = iconSize,
+            color = fgColor,
+            charging = snap.isCharging || snap.isFull,
+            boltColor = if (!isAod && barColorMode != BatteryBarColorMode.FOLLOW_TEXT) phoneColor else fgColor,
+        )
+
+        val audioColor = resolveDeviceBarColor(
+            percent = audio.levelPercent,
+            isChargingOrFull = false,
+            isPowerSave = false,
+            fgColor = fgColor,
+        )
+        drawSingleOpenGauge(
+            canvas = canvas,
+            cx = rightCx,
+            cy = cy,
+            side = side,
+            strokeW = strokeW,
+            radius = radius,
+            percent = audio.levelPercent,
+            fgColor = fgColor,
+            deviceBarColor = audioColor,
+        )
+        when (audio.deviceType) {
+            AudioDeviceType.EARBUDS -> drawEarbudsIcon(canvas, rightCx, iconCy, iconSize, fgColor)
+            AudioDeviceType.HEADPHONES -> drawHeadphonesIcon(canvas, rightCx, iconCy, iconSize, fgColor)
+        }
+    }
+
+    private fun drawSingleOpenGauge(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        side: Float,
+        strokeW: Float,
+        radius: Float,
+        percent: Int,
+        fgColor: Int,
+        deviceBarColor: Int,
+    ) {
+        rect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        trackArcPaint.strokeWidth = strokeW
+        trackArcPaint.color = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.22f)
+        canvas.drawArc(rect, 135f, 270f, false, trackArcPaint)
+
+        val fraction = (percent.coerceIn(0, 100)) / 100f
+        if (fraction > 0.005f) {
+            activeArcPaint.strokeWidth = strokeW
+            if (!isAod && barColorMode == BatteryBarColorMode.CUSTOM_GRADIENT) {
+                val (colors, positions) = customGradient.toOpenArcSweepColorsAndPositions()
+                val shader = SweepGradient(cx, cy, colors, positions)
+                gradientMatrix.reset()
+                gradientMatrix.setRotate(90f, cx, cy)
+                shader.setLocalMatrix(gradientMatrix)
+                activeArcPaint.color = Color.WHITE
+                activeArcPaint.shader = shader
+            } else {
+                activeArcPaint.shader = null
+                activeArcPaint.color = if (isAod) WhatWidgetCardView.dimColor(fgColor, 0.45f) else deviceBarColor
+            }
+            canvas.drawArc(rect, 135f, 270f * fraction, false, activeArcPaint)
+            activeArcPaint.shader = null
+        }
+
+        val label = "${percent.coerceIn(0, 100)}%"
+        val sizeFactor = when {
+            label.length >= 4 -> 0.215f
+            label.length == 3 -> 0.25f
+            else -> 0.29f
+        }
+        gaugeValuePaint.color = fgColor
+        gaugeValuePaint.textSize = side * sizeFactor
+        val maxTextWidth = radius * 1.48f
+        val measuredWidth = gaugeValuePaint.measureText(label)
+        if (measuredWidth > maxTextWidth && measuredWidth > 0f) {
+            gaugeValuePaint.textSize *= (maxTextWidth / measuredWidth)
+        }
+        val fm = gaugeValuePaint.fontMetrics
+        val baseline = cy - side * 0.015f - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(label, cx, baseline, gaugeValuePaint)
+    }
+
+    private fun drawInlineBars(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        snap: BatterySnapshot,
+        audio: ConnectedAudioBattery,
+        fgColor: Int,
+    ) {
+        val padX = h * if (shape == CardShape.PILL) 0.24f else 0.16f
+        val right = w - padX
+        if (right <= padX) return
+
+        val iconSize = h * 0.21f
+        val iconCx = padX + iconSize * 0.5f
+        percentPaint.textSize = h * 0.185f
+        val pctColW = percentPaint.measureText("100%") + h * 0.08f
+        val barLeft = padX + iconSize + h * 0.10f
+        val barRight = right - pctColW
+        val barH = h * 0.145f
+        val trackColor = WhatWidgetCardView.dimColor(fgColor, if (isAod) 0.16f else 0.22f)
+
+        val phoneColor = resolveDeviceBarColor(
+            percent = snap.levelPercent,
+            isChargingOrFull = snap.isCharging || snap.isFull,
+            isPowerSave = snap.isPowerSave,
+            fgColor = fgColor,
+        )
+        val row1Cy = h * 0.34f
+        drawPhoneIcon(
+            canvas = canvas,
+            cx = iconCx,
+            cy = row1Cy,
+            size = iconSize,
+            color = fgColor,
+            charging = snap.isCharging || snap.isFull,
+            boltColor = if (!isAod && barColorMode != BatteryBarColorMode.FOLLOW_TEXT) phoneColor else fgColor,
+        )
+        drawInlineRowBar(
+            canvas = canvas,
+            barLeft = barLeft,
+            barRight = barRight,
+            right = right,
+            centerY = row1Cy,
+            barH = barH,
+            percent = snap.levelPercent,
+            fgColor = fgColor,
+            trackColor = trackColor,
+            barColor = phoneColor,
+        )
+
+        val audioColor = resolveDeviceBarColor(
+            percent = audio.levelPercent,
+            isChargingOrFull = false,
+            isPowerSave = false,
+            fgColor = fgColor,
+        )
+        val row2Cy = h * 0.66f
+        when (audio.deviceType) {
+            AudioDeviceType.EARBUDS -> drawEarbudsIcon(canvas, iconCx, row2Cy, iconSize, fgColor)
+            AudioDeviceType.HEADPHONES -> drawHeadphonesIcon(canvas, iconCx, row2Cy, iconSize, fgColor)
+        }
+        drawInlineRowBar(
+            canvas = canvas,
+            barLeft = barLeft,
+            barRight = barRight,
+            right = right,
+            centerY = row2Cy,
+            barH = barH,
+            percent = audio.levelPercent,
+            fgColor = fgColor,
+            trackColor = trackColor,
+            barColor = audioColor,
+        )
+    }
+
+    private fun drawInlineRowBar(
+        canvas: Canvas,
+        barLeft: Float,
+        barRight: Float,
+        right: Float,
+        centerY: Float,
+        barH: Float,
+        percent: Int,
+        fgColor: Int,
+        trackColor: Int,
+        barColor: Int,
+    ) {
+        val clampedPct = percent.coerceIn(0, 100)
+        val barRadius = barH * 0.5f
+        val barTop = centerY - barRadius
+        val barBottom = centerY + barRadius
+
+        if (barRight > barLeft + barH) {
+            fillPaint.shader = null
+            fillPaint.color = trackColor
+            rect.set(barLeft, barTop, barRight, barBottom)
+            canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
+
+            val fraction = clampedPct / 100f
+            if (fraction > 0f) {
+                val totalW = barRight - barLeft
+                val fillW = (totalW * fraction).coerceIn(barH, totalW)
+                if (!isAod && barColorMode == BatteryBarColorMode.CUSTOM_GRADIENT) {
+                    val (colors, positions) = customGradient.toLinearColorsAndPositions()
+                    fillPaint.shader = LinearGradient(
+                        barLeft, barTop, barRight, barTop,
+                        colors, positions, Shader.TileMode.CLAMP,
+                    )
+                    fillPaint.color = Color.WHITE
+                } else {
+                    fillPaint.shader = null
+                    fillPaint.color = barColor
+                }
+                rect.set(barLeft, barTop, barLeft + fillW, barBottom)
+                canvas.drawRoundRect(rect, barRadius, barRadius, fillPaint)
+                fillPaint.shader = null
+            }
+        }
+
+        percentPaint.color = fgColor
+        percentPaint.textSize = barH / 0.145f * 0.185f
+        val fm = percentPaint.fontMetrics
+        val baseline = centerY - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText("$clampedPct%", right, baseline, percentPaint)
+    }
+
+    private fun drawPhoneIcon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        charging: Boolean,
+        boltColor: Int,
+    ) {
+        val bodyW = size * 0.54f
+        val bodyH = size * 0.88f
+        val left = cx - bodyW * 0.5f
+        val top = cy - bodyH * 0.5f
+        val right = cx + bodyW * 0.5f
+        val bottom = cy + bodyH * 0.5f
+        val corner = size * 0.11f
+
+        strokePaint.color = color
+        strokePaint.strokeWidth = size * 0.105f
+        rect.set(left, top, right, bottom)
+        canvas.drawRoundRect(rect, corner, corner, strokePaint)
+
+        // Subtle speaker / island pill at top edge.
+        strokePaint.strokeWidth = size * 0.08f
+        canvas.drawLine(
+            cx - bodyW * 0.18f,
+            top + bodyH * 0.18f,
+            cx + bodyW * 0.18f,
+            top + bodyH * 0.18f,
+            strokePaint,
+        )
+
+        if (charging) {
+            drawLightningBolt(canvas, cx, cy + bodyH * 0.04f, size * 0.30f, size * 0.44f, boltColor)
+        }
+    }
+
+    private fun drawHeadphonesIcon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        val bandR = size * 0.38f
+        val bandCy = cy + size * 0.02f
+
+        strokePaint.color = color
+        strokePaint.strokeWidth = size * 0.105f
+        rect.set(cx - bandR, bandCy - bandR, cx + bandR, bandCy + bandR)
+        canvas.drawArc(rect, 180f, 180f, false, strokePaint)
+
+        // Left & right earcups.
+        val cupW = size * 0.21f
+        val cupH = size * 0.34f
+        val cupTop = bandCy + size * 0.02f
+        val cupBot = cupTop + cupH
+        val cupCorner = cupW * 0.45f
+
+        fillPaint.shader = null
+        fillPaint.color = color
+        rect.set(cx - bandR - cupW * 0.35f, cupTop, cx - bandR + cupW * 0.65f, cupBot)
+        canvas.drawRoundRect(rect, cupCorner, cupCorner, fillPaint)
+        rect.set(cx + bandR - cupW * 0.65f, cupTop, cx + bandR + cupW * 0.35f, cupBot)
+        canvas.drawRoundRect(rect, cupCorner, cupCorner, fillPaint)
+    }
+
+    private fun drawEarbudsIcon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+    ) {
+        fillPaint.shader = null
+        fillPaint.color = color
+        strokePaint.color = color
+        strokePaint.strokeWidth = size * 0.125f
+
+        val offset = size * 0.21f
+        val headR = size * 0.165f
+        val headCy = cy - size * 0.14f
+        val stemTop = headCy + headR * 0.55f
+        val stemBot = cy + size * 0.34f
+
+        // Left earbud head + stem
+        canvas.drawCircle(cx - offset, headCy, headR, fillPaint)
+        canvas.drawLine(cx - offset + headR * 0.20f, stemTop, cx - offset + headR * 0.20f, stemBot, strokePaint)
+
+        // Right earbud head + stem
+        canvas.drawCircle(cx + offset, headCy, headR, fillPaint)
+        canvas.drawLine(cx + offset - headR * 0.20f, stemTop, cx + offset - headR * 0.20f, stemBot, strokePaint)
+    }
+
+    private fun resolveDeviceBarColor(
+        percent: Int,
+        isChargingOrFull: Boolean,
+        isPowerSave: Boolean,
+        fgColor: Int,
+    ): Int {
+        if (isAod) return WhatWidgetCardView.dimColor(fgColor, 0.58f)
+        return when (barColorMode) {
+            BatteryBarColorMode.FOLLOW_TEXT -> fgColor
+            BatteryBarColorMode.CUSTOM -> barCustomColor
+            BatteryBarColorMode.CUSTOM_GRADIENT -> customGradient.sample(0.5f)
+            BatteryBarColorMode.BATTERY_LEVEL -> when {
+                isChargingOrFull -> COLOR_GREEN
+                percent <= 15 -> COLOR_RED
+                percent <= 25 || isPowerSave -> COLOR_AMBER
+                else -> COLOR_GREEN
+            }
         }
     }
 
@@ -4331,4 +4782,704 @@ internal class BrightnessSliderView(
         f >= 0.995f -> 1
         else -> 0
     }
+}
+
+/**
+ * Shared pure-code vector drawer for [RingerMode.SOUND], [RingerMode.VIBRATE], and
+ * [RingerMode.SILENT], with optional selection micro-animation progress (`0f..1f`).
+ */
+private object RingerIconDrawer {
+    private val bellPath = Path()
+    private val arcRect = RectF()
+    private val phoneRect = RectF()
+
+    fun draw(
+        canvas: Canvas,
+        mode: RingerMode,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        strokePaint: Paint,
+        animProgress: Float = 1f,
+    ) {
+        val t = animProgress.coerceIn(0f, 1f)
+        val animating = t < 0.999f
+        when (mode) {
+            RingerMode.SOUND -> drawSound(canvas, cx, cy, size, color, fillPaint, strokePaint, t, animating)
+            RingerMode.VIBRATE -> drawVibrate(canvas, cx, cy, size, color, fillPaint, strokePaint, t, animating)
+            RingerMode.SILENT -> drawSilent(canvas, cx, cy, size, color, fillPaint, strokePaint, t, animating)
+        }
+    }
+
+    private fun drawBell(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        tiltDeg: Float = 0f,
+    ) {
+        canvas.save()
+        if (abs(tiltDeg) > 0.05f) {
+            canvas.rotate(tiltDeg, cx, cy - size * 0.34f)
+        }
+        fillPaint.color = color
+
+        // Top rounded finial arch seamlessly nestled into the dome
+        canvas.drawCircle(cx, cy - size * 0.315f, size * 0.064f, fillPaint)
+
+        // Smooth domed bell with softly rounded bottom skirt corners
+        bellPath.reset()
+        val topY = cy - size * 0.295f
+        val shoulderX = size * 0.232f
+        val waistY = cy + size * 0.01f
+        val skirtX = size * 0.342f
+        val lipY = cy + size * 0.20f
+        val flareY = cy + size * 0.132f
+        val lipR = size * 0.068f
+
+        bellPath.moveTo(cx, topY)
+        bellPath.cubicTo(
+            cx + shoulderX * 0.72f, topY,
+            cx + shoulderX, cy - size * 0.22f,
+            cx + shoulderX, waistY,
+        )
+        bellPath.cubicTo(
+            cx + shoulderX, cy + size * 0.095f,
+            cx + skirtX - size * 0.032f, flareY,
+            cx + skirtX - size * 0.008f, lipY - lipR * 0.68f,
+        )
+        bellPath.cubicTo(
+            cx + skirtX + size * 0.014f, lipY - lipR * 0.12f,
+            cx + skirtX - size * 0.014f, lipY,
+            cx + skirtX - lipR, lipY,
+        )
+        bellPath.lineTo(cx - skirtX + lipR, lipY)
+        bellPath.cubicTo(
+            cx - skirtX + size * 0.014f, lipY,
+            cx - skirtX - size * 0.014f, lipY - lipR * 0.12f,
+            cx - skirtX + size * 0.008f, lipY - lipR * 0.68f,
+        )
+        bellPath.cubicTo(
+            cx - skirtX + size * 0.032f, flareY,
+            cx - shoulderX, cy + size * 0.095f,
+            cx - shoulderX, waistY,
+        )
+        bellPath.cubicTo(
+            cx - shoulderX, cy - size * 0.22f,
+            cx - shoulderX * 0.72f, topY,
+            cx, topY,
+        )
+        bellPath.close()
+        canvas.drawPath(bellPath, fillPaint)
+
+        // Separated solid half-circle clapper below a crisp horizontal gap
+        val clapperR = size * 0.105f
+        val clapperY = cy + size * 0.265f
+        arcRect.set(cx - clapperR, clapperY - clapperR, cx + clapperR, clapperY + clapperR)
+        canvas.drawArc(arcRect, 0f, 180f, true, fillPaint)
+        canvas.restore()
+    }
+
+    private fun drawSound(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        strokePaint: Paint,
+        t: Float,
+        animating: Boolean,
+    ) {
+        val swingDeg = if (animating) {
+            (sin(t * 3.0 * PI) * (1f - t) * 18.0).toFloat()
+        } else {
+            0f
+        }
+        drawBell(canvas, cx, cy, size, color, fillPaint, swingDeg)
+
+        val waveBoost = if (animating) (sin(t * PI) * 0.045f).toFloat() else 0f
+        val waveAlpha = if (animating) (0.54f + 0.30f * sin(t * PI)).toFloat() else 0.54f
+        val waveCy = cy - size * 0.11f
+        strokePaint.strokeWidth = size * 0.052f
+        strokePaint.color = WhatWidgetCardView.dimColor(color, waveAlpha)
+
+        // Inner pair of muted curved sound-wave arcs flanking the upper dome
+        val rInner = size * (0.335f + waveBoost)
+        arcRect.set(cx - rInner, waveCy - rInner, cx + rInner, waveCy + rInner)
+        canvas.drawArc(arcRect, -42f, 54f, false, strokePaint)
+        canvas.drawArc(arcRect, 168f, 54f, false, strokePaint)
+
+        // Outer pair of muted curved sound-wave arcs
+        val rOuter = size * (0.435f + waveBoost * 1.3f)
+        arcRect.set(cx - rOuter, waveCy - rOuter, cx + rOuter, waveCy + rOuter)
+        canvas.drawArc(arcRect, -45f, 61f, false, strokePaint)
+        canvas.drawArc(arcRect, 164f, 61f, false, strokePaint)
+    }
+
+    private fun drawVibrate(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        strokePaint: Paint,
+        t: Float,
+        animating: Boolean,
+    ) {
+        val buzzDx = if (animating) {
+            (sin(t * 6.0 * PI) * (1f - t) * size * 0.085f).toFloat()
+        } else {
+            0f
+        }
+        val phoneW = size * 0.36f
+        val phoneH = size * 0.64f
+        val corner = size * 0.088f
+        val strokeW = size * 0.068f
+        val pLeft = cx + buzzDx - phoneW * 0.5f
+        val pTop = cy - phoneH * 0.5f
+        val pRight = cx + buzzDx + phoneW * 0.5f
+        val pBottom = cy + phoneH * 0.5f
+
+        strokePaint.color = color
+        strokePaint.strokeWidth = strokeW
+        phoneRect.set(pLeft, pTop, pRight, pBottom)
+        canvas.drawRoundRect(phoneRect, corner, corner, strokePaint)
+
+        // Top notch tab connected to top inner bezel
+        val notchW = phoneW * 0.44f
+        val notchH = size * 0.068f
+        val notchR = notchH * 0.5f
+        fillPaint.color = color
+        phoneRect.set(
+            cx + buzzDx - notchW * 0.5f,
+            pTop + strokeW * 0.25f,
+            cx + buzzDx + notchW * 0.5f,
+            pTop + strokeW * 0.25f + notchH,
+        )
+        canvas.drawRoundRect(phoneRect, notchR, notchR, fillPaint)
+
+        // Bottom home indicator bar
+        val barW = phoneW * 0.38f
+        strokePaint.strokeWidth = size * 0.044f
+        canvas.drawLine(
+            cx + buzzDx - barW * 0.5f,
+            pBottom - size * 0.105f,
+            cx + buzzDx + barW * 0.5f,
+            pBottom - size * 0.105f,
+            strokePaint,
+        )
+
+        // Muted concentric vibration wave arcs on both sides
+        val waveSpread = if (animating) (sin(t * 2.0 * PI) * 0.035f).toFloat() else 0f
+        strokePaint.strokeWidth = size * 0.052f
+        strokePaint.color = WhatWidgetCardView.dimColor(color, 0.56f)
+
+        val rInner = size * (0.315f + waveSpread)
+        arcRect.set(cx - rInner, cy - rInner, cx + rInner, cy + rInner)
+        canvas.drawArc(arcRect, -29f, 58f, false, strokePaint)
+        canvas.drawArc(arcRect, 151f, 58f, false, strokePaint)
+
+        val rOuter = size * (0.425f + waveSpread * 1.3f)
+        arcRect.set(cx - rOuter, cy - rOuter, cx + rOuter, cy + rOuter)
+        canvas.drawArc(arcRect, -34f, 68f, false, strokePaint)
+        canvas.drawArc(arcRect, 146f, 68f, false, strokePaint)
+    }
+
+    private fun drawSilent(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        strokePaint: Paint,
+        t: Float,
+        animating: Boolean,
+    ) {
+        val recoilDeg = if (animating) (-sin(t * PI) * 7.0).toFloat() else 0f
+        val slashFrac = if (animating) (t / 0.65f).coerceIn(0f, 1f) else 1f
+
+        val pad = size * 0.58f
+        val layerId = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, null)
+        drawBell(canvas, cx, cy, size, color, fillPaint, recoilDeg)
+
+        val x1 = cx - size * 0.355f
+        val y1 = cy - size * 0.345f
+        val x2 = x1 + (size * 0.71f) * slashFrac
+        val y2 = y1 + (size * 0.69f) * slashFrac
+
+        if (slashFrac > 0.02f) {
+            strokePaint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            strokePaint.strokeWidth = size * 0.135f
+            canvas.drawLine(x1, y1, x2, y2, strokePaint)
+            strokePaint.xfermode = null
+
+            strokePaint.color = color
+            strokePaint.strokeWidth = size * 0.064f
+            canvas.drawLine(x1, y1, x2, y2, strokePaint)
+        }
+        canvas.restoreToCount(layerId)
+    }
+}
+
+/**
+ * Programmatically drawn 1×1 Sound Mode complication ([WidgetKind.SOUND_MODE]) when collapsed.
+ */
+@SuppressLint("ViewConstructor")
+private class RingerGlyphView(
+    context: Context,
+    private val isAod: Boolean,
+) : View(context) {
+    private var mode: RingerMode = RingerMode.SOUND
+    private var customForeground: Int? = null
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    fun setRingerMode(mode: RingerMode) {
+        if (this.mode == mode) return
+        this.mode = mode
+        invalidate()
+    }
+
+    fun setCustomForeground(color: Int?) {
+        if (customForeground == color) return
+        customForeground = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val side = min(w, h)
+        if (side <= 0f) return
+
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+        RingerIconDrawer.draw(
+            canvas = canvas,
+            mode = mode,
+            cx = w * 0.5f,
+            cy = h * 0.5f,
+            size = side * 0.66f,
+            color = fgColor,
+            fillPaint = fillPaint,
+            strokePaint = strokePaint,
+        )
+    }
+}
+
+/**
+ * Control Center-style 3-stop sliding selector (`Sound` / `Vibrate` / `Silent`) with:
+ *  - Full-pill inner track (never rounded square),
+ *  - iOS-style rubber-band overscroll, thumb squish-stretch, and spring overshoot wiggle,
+ *  - Mode-specific icon selection micro-animations.
+ */
+@SuppressLint("ViewConstructor")
+internal class RingerSelectorView(
+    context: Context,
+    private val isAod: Boolean = false,
+) : View(context) {
+    private var selectedMode: RingerMode = RingerMode.SOUND
+    private var isHorizontal: Boolean = false
+    private var customForeground: Int? = null
+
+    // Continuous physics state
+    private var thumbPos: Float = 0f       // 0f..2f (with damped overscroll outside [0, 2])
+    private var pullStretch: Float = 0f    // -1f..1f stretch along track axis
+    private var touchLift: Float = 0f      // 0f..1f tactile expansion on press
+    private var iconAnimProgress: Float = 1f
+    private var animatedMode: RingerMode = RingerMode.SOUND
+
+    private var snapAnimator: ValueAnimator? = null
+    private var liftAnimator: ValueAnimator? = null
+    private var iconAnimator: ValueAnimator? = null
+
+    // Gesture state
+    private var isDragging = false
+    private var hasDragged = false
+    private var downX = 0f
+    private var downY = 0f
+    private var downPos = 0f
+    private var lastTouchPos = 0f
+    private var lastDetent = 0
+    private var pullDismissArmed = false
+
+    var onModeChanged: ((RingerMode) -> Unit)? = null
+    var onInteractionStart: (() -> Unit)? = null
+    var onInteractionEnd: (() -> Unit)? = null
+    var onRubberBandChange: ((axisDelta: Float, stretch: Float) -> Unit)? = null
+    var onPullDismiss: (() -> Unit)? = null
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val trackRect = RectF()
+    private val thumbRect = RectF()
+
+    fun setOrientation(horizontal: Boolean) {
+        if (isHorizontal == horizontal) return
+        isHorizontal = horizontal
+        invalidate()
+    }
+
+    fun setCustomForeground(color: Int?) {
+        if (customForeground == color) return
+        customForeground = color
+        invalidate()
+    }
+
+    fun setRingerMode(mode: RingerMode, animate: Boolean = false) {
+        val changed = this.selectedMode != mode
+        this.selectedMode = mode
+        if (!isDragging) {
+            if (animate && changed) {
+                triggerIconAnimation(mode)
+                animateSnapTo(mode.index.toFloat())
+            } else {
+                snapAnimator?.cancel()
+                thumbPos = mode.index.toFloat()
+                pullStretch = 0f
+                if (changed) {
+                    animatedMode = mode
+                    iconAnimProgress = 1f
+                }
+                invalidate()
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        snapAnimator?.cancel()
+        liftAnimator?.cancel()
+        iconAnimator?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val shortSide = min(w, h)
+        if (shortSide <= 0f) return
+
+        val baseFg = customForeground ?: Color.WHITE
+        val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
+        val lightFg = luminance(fgColor) > 0.45f
+
+        // Full-pill inner track (never rounded square).
+        val inset = shortSide * 0.105f
+        val tLeft = inset
+        val tTop = inset
+        val tRight = (w - inset).coerceAtLeast(tLeft + 2f)
+        val tBottom = (h - inset).coerceAtLeast(tTop + 2f)
+        val tW = tRight - tLeft
+        val tH = tBottom - tTop
+        val trackRadius = min(tW, tH) * 0.5f
+
+        trackRect.set(tLeft, tTop, tRight, tBottom)
+        trackPaint.color = if (lightFg) 0x54000000 else 0x26000000
+        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint)
+
+        trackRimPaint.strokeWidth = shortSide * 0.012f
+        trackRimPaint.color = WhatWidgetCardView.dimColor(fgColor, 0.14f)
+        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackRimPaint)
+
+        // 3 evenly spaced slot centers inside the full-pill track.
+        val innerPad = min(tW, tH) * 0.075f
+        val slotW: Float
+        val slotH: Float
+        val step: Float
+        if (isHorizontal) {
+            slotW = (tW - innerPad * 2f) / 3f
+            slotH = tH - innerPad * 2f
+            step = slotW
+        } else {
+            slotW = tW - innerPad * 2f
+            slotH = (tH - innerPad * 2f) / 3f
+            step = slotH
+        }
+
+        // Sliding full-pill thumb with tactile touchLift + rubber-band squish-stretch.
+        val stretchAbs = abs(pullStretch).coerceIn(0f, 1f)
+        val liftScale = 1f + touchLift * 0.045f
+        val primaryScale = liftScale + stretchAbs * 0.12f
+        val crossScale = liftScale - stretchAbs * 0.05f
+
+        val thumbW = slotW * if (isHorizontal) primaryScale else crossScale
+        val thumbH = slotH * if (isHorizontal) crossScale else primaryScale
+
+        val baseCenter = thumbPos * step
+        val thumbCx = if (isHorizontal) {
+            tLeft + innerPad + slotW * 0.5f + baseCenter
+        } else {
+            tLeft + tW * 0.5f
+        }
+        val thumbCy = if (isHorizontal) {
+            tTop + tH * 0.5f
+        } else {
+            tTop + innerPad + slotH * 0.5f + baseCenter
+        }
+
+        val thumbHalfW = thumbW * 0.5f
+        val thumbHalfH = thumbH * 0.5f
+        thumbRect.set(thumbCx - thumbHalfW, thumbCy - thumbHalfH, thumbCx + thumbHalfW, thumbCy + thumbHalfH)
+        val thumbRadius = min(thumbW, thumbH) * 0.5f
+
+        thumbPaint.color = fgColor
+        canvas.drawRoundRect(thumbRect, thumbRadius, thumbRadius, thumbPaint)
+
+        // Draw all 3 icons; high-contrast dark ink on the active slot, muted translucent on others.
+        val iconSize = min(slotW, slotH) * 0.68f
+        val activeColor = contrastingIconColor(fgColor)
+        val inactiveColor = WhatWidgetCardView.dimColor(fgColor, 0.66f)
+        val activeIndex = thumbPos.roundToInt().coerceIn(0, 2)
+
+        for (mode in RingerMode.entries) {
+            val i = mode.index
+            val slotCx = if (isHorizontal) {
+                tLeft + innerPad + slotW * (i + 0.5f)
+            } else {
+                tLeft + tW * 0.5f
+            }
+            val slotCy = if (isHorizontal) {
+                tTop + tH * 0.5f
+            } else {
+                tTop + innerPad + slotH * (i + 0.5f)
+            }
+
+            // Gently nudge the active icon along with the rubber-band thumb.
+            val isActive = i == activeIndex
+            val iconCx = if (isActive && isHorizontal) (slotCx + (thumbCx - slotCx) * 0.35f) else slotCx
+            val iconCy = if (isActive && !isHorizontal) (slotCy + (thumbCy - slotCy) * 0.35f) else slotCy
+
+            val animProg = if (mode == animatedMode) iconAnimProgress else 1f
+            RingerIconDrawer.draw(
+                canvas = canvas,
+                mode = mode,
+                cx = iconCx,
+                cy = iconCy,
+                size = iconSize,
+                color = if (isActive) activeColor else inactiveColor,
+                fillPaint = iconFillPaint,
+                strokePaint = iconStrokePaint,
+                animProgress = animProg,
+            )
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val shortSide = min(w, h)
+        if (shortSide <= 0f) return false
+
+        val inset = shortSide * 0.105f
+        val tW = (w - inset * 2f).coerceAtLeast(2f)
+        val tH = (h - inset * 2f).coerceAtLeast(2f)
+        val innerPad = min(tW, tH) * 0.075f
+        val span = ((if (isHorizontal) tW else tH) - innerPad * 2f).coerceAtLeast(3f)
+        val slotLen = span / 3f
+
+        fun rawPosAt(ev: MotionEvent): Float {
+            val coord = if (isHorizontal) ev.x - (inset + innerPad) else ev.y - (inset + innerPad)
+            return ((coord / slotLen) - 0.5f)
+        }
+
+        fun applyRubberBand(raw: Float): Pair<Float, Float> {
+            return when {
+                raw < 0f -> {
+                    val excess = -raw
+                    val damped = -0.26f * (1f - exp(-excess * 2.4f))
+                    damped to (damped / 0.26f).coerceIn(-1f, 0f)
+                }
+                raw > 2f -> {
+                    val excess = raw - 2f
+                    val damped = 2f + 0.26f * (1f - exp(-excess * 2.4f))
+                    damped to ((damped - 2f) / 0.26f).coerceIn(0f, 1f)
+                }
+                else -> raw to 0f
+            }
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onInteractionStart?.invoke()
+                snapAnimator?.cancel()
+                isDragging = true
+                hasDragged = false
+                pullDismissArmed = false
+                downX = event.x
+                downY = event.y
+                downPos = thumbPos
+                lastTouchPos = rawPosAt(event)
+                lastDetent = thumbPos.roundToInt().coerceIn(0, 2)
+                animateLiftTo(1f)
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!isDragging) return false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val dist = abs(if (isHorizontal) event.x - downX else event.y - downY)
+                if (dist > shortSide * 0.06f) {
+                    hasDragged = true
+                }
+                if (hasDragged) {
+                    val currentRaw = rawPosAt(event)
+                    val velocityPull = ((currentRaw - lastTouchPos) * 2.8f).coerceIn(-0.6f, 0.6f)
+                    lastTouchPos = currentRaw
+
+                    val excess = when {
+                        currentRaw < 0f -> -currentRaw
+                        currentRaw > 2f -> currentRaw - 2f
+                        else -> 0f
+                    }
+                    val armed = excess >= 0.65f
+                    if (armed && !pullDismissArmed && onPullDismiss != null) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    pullDismissArmed = armed
+
+                    val (dampedPos, overscrollStretch) = applyRubberBand(currentRaw)
+                    thumbPos = dampedPos
+                    pullStretch = if (overscrollStretch != 0f) overscrollStretch else velocityPull
+                    onRubberBandChange?.invoke(overscrollStretch, abs(overscrollStretch))
+
+                    val nearest = dampedPos.roundToInt().coerceIn(0, 2)
+                    if (nearest != lastDetent) {
+                        lastDetent = nearest
+                        val nextMode = RingerMode.fromIndex(nearest)
+                        if (nextMode != selectedMode) {
+                            selectedMode = nextMode
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            triggerIconAnimation(nextMode)
+                            onModeChanged?.invoke(nextMode)
+                        }
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+                -> {
+                if (!isDragging) return false
+                isDragging = false
+                val shouldDismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                    hasDragged &&
+                    pullDismissArmed &&
+                    onPullDismiss != null
+                pullDismissArmed = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+
+                val targetIdx = if (!hasDragged) {
+                    rawPosAt(event).roundToInt().coerceIn(0, 2)
+                } else {
+                    thumbPos.roundToInt().coerceIn(0, 2)
+                }
+                val nextMode = RingerMode.fromIndex(targetIdx)
+                if (nextMode != selectedMode) {
+                    selectedMode = nextMode
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    triggerIconAnimation(nextMode)
+                    onModeChanged?.invoke(nextMode)
+                } else if (!hasDragged) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    triggerIconAnimation(nextMode)
+                }
+                animateLiftTo(0f)
+                if (shouldDismiss) {
+                    onRubberBandChange?.invoke(0f, 0f)
+                    onPullDismiss?.invoke()
+                } else {
+                    animateSnapTo(targetIdx.toFloat())
+                    onInteractionEnd?.invoke()
+                }
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun animateLiftTo(target: Float) {
+        liftAnimator?.cancel()
+        val start = touchLift
+        if (abs(start - target) < 0.01f) {
+            touchLift = target
+            invalidate()
+            return
+        }
+        liftAnimator = ValueAnimator.ofFloat(start, target).apply {
+            duration = if (target > start) 110L else 220L
+            interpolator = OvershootInterpolator(1.3f)
+            addUpdateListener { anim ->
+                touchLift = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun animateSnapTo(targetPos: Float) {
+        snapAnimator?.cancel()
+        val startPos = thumbPos
+        val startStretch = pullStretch
+        val startBand = when {
+            startPos < 0f -> startPos / 0.26f
+            startPos > 2f -> (startPos - 2f) / 0.26f
+            else -> 0f
+        }
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340L
+            interpolator = OvershootInterpolator(1.6f)
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                thumbPos = startPos + (targetPos - startPos) * f
+                pullStretch = startStretch * (1f - f).coerceAtLeast(0f)
+                val band = startBand * (1f - f).coerceAtLeast(0f)
+                onRubberBandChange?.invoke(band, abs(band))
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun triggerIconAnimation(mode: RingerMode) {
+        iconAnimator?.cancel()
+        animatedMode = mode
+        iconAnimProgress = 0f
+        iconAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 440L
+            addUpdateListener { anim ->
+                iconAnimProgress = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun luminance(color: Int): Float =
+        (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f
+
+    private fun contrastingIconColor(bg: Int): Int =
+        if (luminance(bg) > 0.55f) 0xE614161A.toInt() else Color.WHITE
 }

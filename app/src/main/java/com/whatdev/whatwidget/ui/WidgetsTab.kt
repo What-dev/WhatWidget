@@ -56,6 +56,7 @@ import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.whatdev.whatwidget.BatteryBarColorMode
+import com.whatdev.whatwidget.BatteryDualStyle
 import com.whatdev.whatwidget.BatteryTimeFormat
 import com.whatdev.whatwidget.BrightnessExpandDirection
 import com.whatdev.whatwidget.CardShape
@@ -99,6 +100,7 @@ private enum class WidgetPage(val label: String, val kind: WidgetKind?) {
     YEAR_PROGRESS("Year Progress", WidgetKind.YEAR_PROGRESS),
     FLASHLIGHT("Flashlight", WidgetKind.FLASHLIGHT),
     BRIGHTNESS("Brightness", WidgetKind.BRIGHTNESS),
+    SOUND_MODE("Sound Mode", WidgetKind.SOUND_MODE),
     TEXT("Text", WidgetKind.TEXT),
     OTHER("All Other", null),
 }
@@ -293,6 +295,7 @@ internal fun WidgetsTab(
                         WidgetPage.YEAR_PROGRESS -> YearProgressSettings(settings, colors, onUpdateSettings)
                         WidgetPage.FLASHLIGHT -> FlashlightSettings(settings, maxTorchStrength, colors, onUpdateSettings)
                         WidgetPage.BRIGHTNESS -> BrightnessSettings(settings, colors, onUpdateSettings)
+                        WidgetPage.SOUND_MODE -> SoundModeSettings(settings, colors, onUpdateSettings)
                         WidgetPage.TEXT -> TextWidgetSettings(
                             settings = settings,
                             draftText = draftText,
@@ -818,6 +821,25 @@ private fun BatteryTimeSettings(
         )
     }
 
+    SettingSwitchRow(
+        title = "Show Connected Headphones",
+        subtitle = "Display phone & Bluetooth headphones side by side when connected",
+        checked = settings.batteryShowHeadphones,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(batteryShowHeadphones = it)) },
+    )
+
+    if (settings.batteryShowHeadphones) {
+        Text("Dual-Device Style", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+        val dualStyles = BatteryDualStyle.entries
+        SegmentButton(
+            items = dualStyles.map { it.label },
+            selectedIndex = settings.batteryDualStyle.ordinal,
+            onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(batteryDualStyle = dualStyles[idx])) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
     HorizontalDivider()
 
     WidgetOverrideSection(
@@ -1285,6 +1307,46 @@ private fun BrightnessSettings(
         settings = settings,
         colors = colors,
         foregroundLabel = "Custom sun & slider fill color",
+        onUpdateSettings = onUpdateSettings,
+    )
+}
+
+@Composable
+private fun SoundModeSettings(
+    settings: WhatWidgetSettings,
+    colors: WhatWidgetColors,
+    onUpdateSettings: (WhatWidgetSettings) -> Unit,
+) {
+    Text(
+        text = "1×1 ringer state icon (Sound, Vibrate, Silent). Tap on the lock screen (no unlock needed) to expand into a Control Center-style sliding selector.",
+        fontSize = 13.sp,
+        color = colors.secondary,
+    )
+
+    DropdownSelectorRow(
+        title = "Expand Direction",
+        options = BrightnessExpandDirection.entries,
+        selected = settings.soundModeExpandDirection,
+        labelOf = { it.label },
+        colors = colors,
+        onSelect = { onUpdateSettings(settings.copy(soundModeExpandDirection = it)) },
+    )
+
+    SettingSwitchRow(
+        title = "Auto-Collapse After Switching",
+        subtitle = "Automatically collapse back to 1×1 three seconds after choosing a mode",
+        checked = settings.soundModeAutoCollapse,
+        colors = colors,
+        onCheckedChange = { onUpdateSettings(settings.copy(soundModeAutoCollapse = it)) },
+    )
+
+    HorizontalDivider()
+
+    WidgetOverrideSection(
+        kind = WidgetKind.SOUND_MODE,
+        settings = settings,
+        colors = colors,
+        foregroundLabel = "Custom icon & pill color",
         onUpdateSettings = onUpdateSettings,
     )
 }

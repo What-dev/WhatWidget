@@ -29,10 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.whatdev.whatwidget.AudioDeviceType
 import com.whatdev.whatwidget.BackgroundMode
 import com.whatdev.whatwidget.BatterySnapshot
 import com.whatdev.whatwidget.BrightnessSliderView
 import com.whatdev.whatwidget.CardShape
+import com.whatdev.whatwidget.ConnectedAudioBattery
+import com.whatdev.whatwidget.RingerMode
+import com.whatdev.whatwidget.RingerSelectorView
 import com.whatdev.whatwidget.WeatherCondition
 import com.whatdev.whatwidget.WeatherSnapshot
 import com.whatdev.whatwidget.WhatWidgetCardView
@@ -198,6 +202,22 @@ private val PREVIEW_BATTERY_SAMPLES = listOf(
         remainingMs = (14 * 60L + 25L) * 60_000L,
     ),
     BatterySnapshot(
+        levelPercent = 82,
+        isCharging = true,
+        isPlugged = true,
+        isFull = false,
+        remainingMs = 35L * 60_000L,
+        audioDevice = ConnectedAudioBattery("WH-1000XM5", 65, AudioDeviceType.HEADPHONES),
+    ),
+    BatterySnapshot(
+        levelPercent = 54,
+        isCharging = false,
+        isPlugged = false,
+        isFull = false,
+        remainingMs = (9 * 60L + 40L) * 60_000L,
+        audioDevice = ConnectedAudioBattery("OnePlus Buds", 20, AudioDeviceType.EARBUDS),
+    ),
+    BatterySnapshot(
         levelPercent = 68,
         isCharging = true,
         isPlugged = true,
@@ -245,6 +265,7 @@ internal fun WidgetPreviewBanner(
     var previewStorageIdx by remember { mutableIntStateOf(0) }
     var previewBatteryIdx by remember { mutableIntStateOf(0) }
     var previewBrightness by remember { mutableFloatStateOf(0.65f) }
+    var previewRingerMode by remember { mutableStateOf(RingerMode.SOUND) }
 
     val previewYearSamples = remember {
         listOf(
@@ -272,6 +293,7 @@ internal fun WidgetPreviewBanner(
                 WidgetKind.YEAR_PROGRESS,
                 WidgetKind.FLASHLIGHT,
                 WidgetKind.BRIGHTNESS,
+                WidgetKind.SOUND_MODE,
                 WidgetKind.TEXT,
             )
         }
@@ -389,6 +411,13 @@ internal fun WidgetPreviewBanner(
                                                 setBrightness(previewBrightness)
                                             }
                                         }
+                                        kind == WidgetKind.SOUND_MODE -> {
+                                            isClickable = true
+                                            setOnClickListener {
+                                                previewRingerMode = RingerMode.fromIndex((previewRingerMode.index + 1) % 3)
+                                                setRingerMode(previewRingerMode)
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -411,6 +440,8 @@ internal fun WidgetPreviewBanner(
                                         view.setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
                                     kind == WidgetKind.BRIGHTNESS ->
                                         view.setBrightness(previewBrightness)
+                                    kind == WidgetKind.SOUND_MODE ->
+                                        view.setRingerMode(previewRingerMode)
                                 }
                             },
                             modifier = cardMod,
@@ -447,6 +478,42 @@ internal fun WidgetPreviewBanner(
                                     val fg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
                                     slider.setCustomForeground(fg)
                                     slider.setBrightness(previewBrightness)
+                                },
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    }
+                    // In focused Sound Mode preview, show the live interactive 2×1 selector beside the 1×1 icon.
+                    if (focused && kind == WidgetKind.SOUND_MODE) {
+                        val appearance = settings.effectiveAppearance(WidgetKind.SOUND_MODE)
+                        val selectorShape = if (appearance.shape == CardShape.PILL) {
+                            androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
+                        } else {
+                            SquircleShape(24.dp)
+                        }
+                        val bgTint = if (appearance.backgroundMode == BackgroundMode.SOLID) {
+                            Color(appearance.solidBackgroundColor)
+                        } else {
+                            Color(0x52FFFFFF)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(wideWidth)
+                                .height(cardHeight)
+                                .clip(selectorShape)
+                                .background(bgTint),
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    RingerSelectorView(ctx).apply {
+                                        setOrientation(horizontal = true)
+                                        onModeChanged = { previewRingerMode = it }
+                                    }
+                                },
+                                update = { selector ->
+                                    val fg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
+                                    selector.setCustomForeground(fg)
+                                    selector.setRingerMode(previewRingerMode, animate = true)
                                 },
                                 modifier = Modifier.matchParentSize(),
                             )

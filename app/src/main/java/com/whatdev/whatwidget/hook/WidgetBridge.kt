@@ -97,6 +97,19 @@ internal class WidgetBridge(
             )
         }
     }
+    private val ringerModeController: RingerModeController? by lazy {
+        if (host == WhatWidgetSpec.SYSTEM_UI) RingerModeController(hostContext) else null
+    }
+    private val ringerOverlay: RingerOverlayController? by lazy {
+        ringerModeController?.let { controller ->
+            RingerOverlayController(
+                hostContext = hostContext,
+                ringerController = controller,
+                materialProvider = { material },
+                preferences = preferences,
+            )
+        }
+    }
     private val activityLauncher: KeyguardActivityLauncher? by lazy {
         if (host == WhatWidgetSpec.SYSTEM_UI) KeyguardActivityLauncher(hostContext, module) else null
     }
@@ -133,6 +146,8 @@ internal class WidgetBridge(
             torchController?.close()
             brightnessOverlay?.close()
             brightnessController?.close()
+            ringerOverlay?.close()
+            ringerModeController?.close()
             weatherObserver.close()
             throw failure
         }
@@ -353,6 +368,27 @@ internal class WidgetBridge(
                     view.isClickable = true
                     view.setOnClickListener {
                         brightnessOverlay?.toggle(view, colorId)
+                    }
+                }
+            }
+        }
+
+        // Wire Sound Mode observation & instant lock-screen tap-to-expand selector (no unlock needed).
+        if (kind == WidgetKind.SOUND_MODE && host == WhatWidgetSpec.SYSTEM_UI) {
+            val ringer = ringerModeController
+            if (ringer != null) {
+                view.bindAttachLifecycle {
+                    ringer.observe { mode -> view.setRingerMode(mode) }
+                }
+                view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (view.isAttachedToWindow && view.isShown) {
+                        view.setRingerMode(ringer.refreshNow())
+                    }
+                }
+                if (!isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url) {
+                    view.isClickable = true
+                    view.setOnClickListener {
+                        ringerOverlay?.toggle(view, colorId)
                     }
                 }
             }

@@ -78,7 +78,10 @@ enum class WidgetKind(
     BATTERY_TIME(0x57485753, "battery_time", WhatWidgetSpec.SIZE_2X1, "Battery Time"),
 
     /** 1x1 collapsible brightness control widget expanding to a 1x2 / 2x1 Control Center slider ("WHW\x54"). */
-    BRIGHTNESS(0x57485754, "brightness", WhatWidgetSpec.SIZE_1X1, "Brightness");
+    BRIGHTNESS(0x57485754, "brightness", WhatWidgetSpec.SIZE_1X1, "Brightness"),
+
+    /** 1x1 collapsible sound-mode selector expanding to a 1x2 / 2x1 Sound / Vibrate / Silent pill ("WHW\x55"). */
+    SOUND_MODE(0x57485755, "sound_mode", WhatWidgetSpec.SIZE_1X1, "Sound Mode");
 
     val isWeather: Boolean
         get() = this == TEMPERATURE ||
@@ -239,6 +242,29 @@ enum class BatteryBarColorMode(val key: String, val label: String) {
     }
 }
 
+enum class BatteryDualStyle(val key: String, val label: String) {
+    /** Two 270° open-arc gauges side by side (Phone + Headphones/Earbuds). */
+    DUAL_GAUGES("gauges", "Dual Gauges"),
+
+    /** Two stacked inline capsule bar rows (icon + bar + %) inside the 2×1 card. */
+    INLINE_BARS("inline_bars", "Inline Bars");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: DUAL_GAUGES
+    }
+}
+
+enum class AudioDeviceType {
+    HEADPHONES,
+    EARBUDS,
+}
+
+data class ConnectedAudioBattery(
+    val name: String,
+    val levelPercent: Int,
+    val deviceType: AudioDeviceType = AudioDeviceType.HEADPHONES,
+)
+
 enum class BrightnessExpandDirection(val key: String, val label: String) {
     /** Automatically expands into open space (up at top, down at bottom, left/right in middle). */
     AUTO("auto", "Auto"),
@@ -257,6 +283,16 @@ enum class BrightnessExpandDirection(val key: String, val label: String) {
 
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+enum class RingerMode(val index: Int, val label: String) {
+    SOUND(0, "Sound"),
+    VIBRATE(1, "Vibrate"),
+    SILENT(2, "Silent");
+
+    companion object {
+        fun fromIndex(idx: Int): RingerMode = entries.firstOrNull { it.index == idx } ?: SOUND
     }
 }
 
@@ -655,6 +691,8 @@ data class BatterySnapshot(
     val isSlowCharging: Boolean = false,
     /** True only when the current process lacks BATTERY_STATS permission for discharge estimates. */
     val permissionDenied: Boolean = false,
+    /** Connected Bluetooth headphones/earbuds battery info, if any audio device is connected. */
+    val audioDevice: ConnectedAudioBattery? = null,
 )
 
 data class WeatherSnapshot(
@@ -781,8 +819,12 @@ data class WhatWidgetSettings(
     val batteryBarColorMode: BatteryBarColorMode = BatteryBarColorMode.BATTERY_LEVEL,
     val batteryBarCustomColor: Int = DEFAULT_SYSTEM_GAUGE_GREEN,
     val batteryGradient: CustomGradient = CustomGradient.DEFAULT_BATTERY,
+    val batteryShowHeadphones: Boolean = true,
+    val batteryDualStyle: BatteryDualStyle = BatteryDualStyle.DUAL_GAUGES,
     val brightnessExpandDirection: BrightnessExpandDirection = BrightnessExpandDirection.AUTO,
     val brightnessAutoCollapse: Boolean = true,
+    val soundModeExpandDirection: BrightnessExpandDirection = BrightnessExpandDirection.AUTO,
+    val soundModeAutoCollapse: Boolean = true,
     val lockScreenLongPressMenu: Boolean = true,
     val containerSizes: Map<String, GridSize> = emptyMap(),
     val containerSizesUpdatedAt: Long = 0L,
@@ -864,8 +906,12 @@ data class WhatWidgetSettings(
         editor.putString(KEY_BATTERY_BAR_COLOR_MODE, batteryBarColorMode.key)
         editor.putInt(KEY_BATTERY_BAR_CUSTOM_COLOR, batteryBarCustomColor)
         editor.putString(KEY_BATTERY_GRADIENT, batteryGradient.encode())
+        editor.putBoolean(KEY_BATTERY_SHOW_HEADPHONES, batteryShowHeadphones)
+        editor.putString(KEY_BATTERY_DUAL_STYLE, batteryDualStyle.key)
         editor.putString(KEY_BRIGHTNESS_EXPAND_DIR, brightnessExpandDirection.key)
         editor.putBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, brightnessAutoCollapse)
+        editor.putString(KEY_SOUND_MODE_EXPAND_DIR, soundModeExpandDirection.key)
+        editor.putBoolean(KEY_SOUND_MODE_AUTO_COLLAPSE, soundModeAutoCollapse)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
         editor.putString(KEY_CONTAINER_SIZES, encodeContainerSizes(containerSizes))
         editor.putLong(KEY_CONTAINER_SIZES_TS, containerSizesUpdatedAt)
@@ -950,8 +996,12 @@ data class WhatWidgetSettings(
         const val KEY_BATTERY_BAR_COLOR_MODE = "battery_bar_color_mode"
         const val KEY_BATTERY_BAR_CUSTOM_COLOR = "battery_bar_custom_color"
         const val KEY_BATTERY_GRADIENT = "battery_gradient"
+        const val KEY_BATTERY_SHOW_HEADPHONES = "battery_show_headphones"
+        const val KEY_BATTERY_DUAL_STYLE = "battery_dual_style"
         const val KEY_BRIGHTNESS_EXPAND_DIR = "brightness_expand_direction"
         const val KEY_BRIGHTNESS_AUTO_COLLAPSE = "brightness_auto_collapse"
+        const val KEY_SOUND_MODE_EXPAND_DIR = "sound_mode_expand_direction"
+        const val KEY_SOUND_MODE_AUTO_COLLAPSE = "sound_mode_auto_collapse"
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
         const val KEY_CONTAINER_SIZES = "widget_container_sizes"
         const val KEY_CONTAINER_SIZES_TS = "widget_container_sizes_ts"
@@ -1122,8 +1172,12 @@ data class WhatWidgetSettings(
                         prefs.getString(KEY_BATTERY_GRADIENT, null),
                         CustomGradient.DEFAULT_BATTERY,
                     ),
+                    batteryShowHeadphones = prefs.getBoolean(KEY_BATTERY_SHOW_HEADPHONES, true),
+                    batteryDualStyle = BatteryDualStyle.of(prefs.getString(KEY_BATTERY_DUAL_STYLE, null)),
                     brightnessExpandDirection = BrightnessExpandDirection.of(prefs.getString(KEY_BRIGHTNESS_EXPAND_DIR, null)),
                     brightnessAutoCollapse = prefs.getBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, true),
+                    soundModeExpandDirection = BrightnessExpandDirection.of(prefs.getString(KEY_SOUND_MODE_EXPAND_DIR, null)),
+                    soundModeAutoCollapse = prefs.getBoolean(KEY_SOUND_MODE_AUTO_COLLAPSE, true),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
                     containerSizes = decodeContainerSizes(prefs.getString(KEY_CONTAINER_SIZES, null)),
                     containerSizesUpdatedAt = prefs.getLong(KEY_CONTAINER_SIZES_TS, 0L),

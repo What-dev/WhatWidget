@@ -12,13 +12,18 @@ import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -404,11 +409,30 @@ class WhatWidgetCardView(
         }
     }
 
+    private var lastRingerMode: RingerMode = RingerMode.SOUND
+    private var lastDndEnabled: Boolean = false
+
     /** Updates the active ringer mode rendered on the 1×1 Sound Mode widget. */
     fun setRingerMode(mode: RingerMode) {
+        lastRingerMode = mode
         ringerView?.setRingerMode(mode)
+        updateSoundModeDescription()
+    }
+
+    /** Updates the Do Not Disturb state rendered on the 1×1 Sound Mode widget. */
+    fun setDndEnabled(enabled: Boolean) {
+        lastDndEnabled = enabled
+        ringerView?.setDndEnabled(enabled)
+        updateSoundModeDescription()
+    }
+
+    private fun updateSoundModeDescription() {
         if (kind == WidgetKind.SOUND_MODE) {
-            contentDescription = "${kind.label}, ${mode.label}"
+            contentDescription = if (lastDndEnabled) {
+                "${kind.label}, Do Not Disturb"
+            } else {
+                "${kind.label}, ${lastRingerMode.label}"
+            }
         }
     }
 
@@ -596,6 +620,7 @@ class WhatWidgetCardView(
         )
         brightnessView?.setCustomForeground(customColor)
         ringerView?.setCustomForeground(customColor)
+        ringerView?.setDndAppearance(state.soundModeDndIconStyle, state.soundModePalette)
     }
 
     private fun applyText() {
@@ -4792,6 +4817,51 @@ private object RingerIconDrawer {
     private val bellPath = Path()
     private val arcRect = RectF()
     private val phoneRect = RectF()
+    private val clearXfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+
+    fun drawCrescentMoon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        color: Int,
+        fillPaint: Paint,
+        animProgress: Float = 1f,
+    ) {
+        val t = animProgress.coerceIn(0f, 1f)
+        val animating = t < 0.999f
+        val inv = 1f - t
+        val tiltDeg = if (animating) -18f * inv * inv else 0f
+        val scale = if (animating) {
+            if (t < 0.62f) {
+                0.72f + (t / 0.62f) * 0.34f
+            } else {
+                1.06f - ((t - 0.62f) / 0.38f) * 0.06f
+            }
+        } else {
+            1f
+        }
+
+        val pad = size * 0.62f
+        val layerId = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, null)
+        if (animating) {
+            canvas.translate(cx, cy)
+            canvas.rotate(tiltDeg)
+            canvas.scale(scale, scale)
+            canvas.translate(-cx, -cy)
+        }
+
+        val r = size * 0.36f
+        fillPaint.xfermode = null
+        fillPaint.color = color
+        canvas.drawCircle(cx, cy, r, fillPaint)
+
+        // Offset cutout circle carves a balanced iOS/ColorOS-style crescent facing upper-right.
+        fillPaint.xfermode = clearXfermode
+        canvas.drawCircle(cx + r * 0.44f, cy - r * 0.34f, r * 0.84f, fillPaint)
+        fillPaint.xfermode = null
+        canvas.restoreToCount(layerId)
+    }
 
     fun draw(
         canvas: Canvas,
@@ -5015,7 +5085,7 @@ private object RingerIconDrawer {
         val y2 = y1 + (size * 0.69f) * slashFrac
 
         if (slashFrac > 0.02f) {
-            strokePaint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            strokePaint.xfermode = clearXfermode
             strokePaint.strokeWidth = size * 0.135f
             canvas.drawLine(x1, y1, x2, y2, strokePaint)
             strokePaint.xfermode = null
@@ -5037,7 +5107,10 @@ private class RingerGlyphView(
     private val isAod: Boolean,
 ) : View(context) {
     private var mode: RingerMode = RingerMode.SOUND
+    private var dndEnabled: Boolean = false
     private var customForeground: Int? = null
+    private var dndIconStyle: SoundModeDndIconStyle = SoundModeDndIconStyle.ICON_ONLY
+    private var palette: SoundModePalette = SoundModePalette()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -5052,9 +5125,22 @@ private class RingerGlyphView(
         invalidate()
     }
 
+    fun setDndEnabled(enabled: Boolean) {
+        if (this.dndEnabled == enabled) return
+        this.dndEnabled = enabled
+        invalidate()
+    }
+
     fun setCustomForeground(color: Int?) {
         if (customForeground == color) return
         customForeground = color
+        invalidate()
+    }
+
+    fun setDndAppearance(style: SoundModeDndIconStyle, palette: SoundModePalette) {
+        if (this.dndIconStyle == style && this.palette == palette) return
+        this.dndIconStyle = style
+        this.palette = palette
         invalidate()
     }
 
@@ -5064,18 +5150,60 @@ private class RingerGlyphView(
         val side = min(w, h)
         if (side <= 0f) return
 
+        val cx = w * 0.5f
+        val cy = h * 0.5f
         val baseFg = customForeground ?: Color.WHITE
         val fgColor = if (isAod) WhatWidgetCardView.dimColor(baseFg, 0.78f) else baseFg
-        RingerIconDrawer.draw(
-            canvas = canvas,
-            mode = mode,
-            cx = w * 0.5f,
-            cy = h * 0.5f,
-            size = side * 0.66f,
-            color = fgColor,
-            fillPaint = fillPaint,
-            strokePaint = strokePaint,
-        )
+        if (dndEnabled) {
+            when (dndIconStyle) {
+                SoundModeDndIconStyle.ICON_ONLY -> {
+                    val rawMoon = palette.dnd1x1IconColor ?: SoundModePalette.DEFAULT_DND_1X1_ICON_ONLY_COLOR
+                    val moonColor = if (isAod) fgColor else rawMoon
+                    RingerIconDrawer.drawCrescentMoon(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy,
+                        size = side * 0.66f,
+                        color = moonColor,
+                        fillPaint = fillPaint,
+                    )
+                }
+                SoundModeDndIconStyle.FILLED_CIRCLE -> {
+                    val circleColor = if (isAod) {
+                        WhatWidgetCardView.dimColor(fgColor, 0.26f)
+                    } else {
+                        palette.dnd1x1CircleColor
+                    }
+                    fillPaint.xfermode = null
+                    fillPaint.color = circleColor
+                    canvas.drawCircle(cx, cy, side * 0.36f, fillPaint)
+
+                    val rawMoon = palette.dnd1x1IconColor ?: Color.WHITE
+                    val moonColor = if (isAod) fgColor else rawMoon
+                    RingerIconDrawer.drawCrescentMoon(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy,
+                        size = side * 0.46f,
+                        color = moonColor,
+                        fillPaint = fillPaint,
+                    )
+                }
+            }
+        } else {
+            val rawIcon = palette.iconsColor ?: baseFg
+            val iconColor = if (isAod) WhatWidgetCardView.dimColor(rawIcon, 0.78f) else rawIcon
+            RingerIconDrawer.draw(
+                canvas = canvas,
+                mode = mode,
+                cx = cx,
+                cy = cy,
+                size = side * 0.66f,
+                color = iconColor,
+                fillPaint = fillPaint,
+                strokePaint = strokePaint,
+            )
+        }
     }
 }
 
@@ -5083,16 +5211,22 @@ private class RingerGlyphView(
  * Control Center-style 3-stop sliding selector (`Sound` / `Vibrate` / `Silent`) with:
  *  - Full-pill inner track (never rounded square),
  *  - iOS-style rubber-band overscroll, thumb squish-stretch, and spring overshoot wiggle,
- *  - Mode-specific icon selection micro-animations.
+ *  - Smooth proximity-interpolated icon color & scale transitions,
+ *  - Cross-axis swipe toward either long side to pull/peel a progressive frosted-blur-to-solid
+ *    DND curtain strictly over the inner selector track, with a rigidly sliding crescent moon.
  */
 @SuppressLint("ViewConstructor")
 internal class RingerSelectorView(
     context: Context,
     private val isAod: Boolean = false,
 ) : View(context) {
+    private enum class DragAxis { NONE, PRIMARY, CROSS }
+
     private var selectedMode: RingerMode = RingerMode.SOUND
+    private var dndEnabled: Boolean = false
     private var isHorizontal: Boolean = false
     private var customForeground: Int? = null
+    private var palette: SoundModePalette = SoundModePalette()
 
     // Continuous physics state
     private var thumbPos: Float = 0f       // 0f..2f (with damped overscroll outside [0, 2])
@@ -5101,21 +5235,32 @@ internal class RingerSelectorView(
     private var iconAnimProgress: Float = 1f
     private var animatedMode: RingerMode = RingerMode.SOUND
 
+    // DND curtain state
+    private var dndCoverProgress: Float = 0f // 0f = revealed (OFF), 1f = covered (ON)
+    private var dndSwipeDir: Int = 1         // +1 = right/down, -1 = left/up
+    private var dndPeeling: Boolean = false  // true when peeling away an active curtain
+    private var moonAnimProgress: Float = 1f
+
     private var snapAnimator: ValueAnimator? = null
     private var liftAnimator: ValueAnimator? = null
     private var iconAnimator: ValueAnimator? = null
+    private var dndCoverAnimator: ValueAnimator? = null
+    private var moonAnimator: ValueAnimator? = null
 
     // Gesture state
     private var isDragging = false
     private var hasDragged = false
+    private var dragAxis = DragAxis.NONE
     private var downX = 0f
     private var downY = 0f
     private var downPos = 0f
     private var lastTouchPos = 0f
     private var lastDetent = 0
     private var pullDismissArmed = false
+    private var dndThresholdCrossed = false
 
     var onModeChanged: ((RingerMode) -> Unit)? = null
+    var onDndChanged: ((Boolean) -> Unit)? = null
     var onInteractionStart: (() -> Unit)? = null
     var onInteractionEnd: (() -> Unit)? = null
     var onRubberBandChange: ((axisDelta: Float, stretch: Float) -> Unit)? = null
@@ -5124,6 +5269,11 @@ internal class RingerSelectorView(
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val curtainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
     private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -5132,6 +5282,15 @@ internal class RingerSelectorView(
     }
     private val trackRect = RectF()
     private val thumbRect = RectF()
+    private val trackClipPath = Path()
+    private val solidCurtainBounds = RectF()
+    private var lastSolidCoverColor = 0
+    private var solidCurtainHorizontal = false
+
+    // Hardware-accelerated frosted blur nodes for progressive see-through -> blur -> solid cover.
+    private val selectorContentNode = RenderNode("ringer_selector_content")
+    private val blurredContentNode = RenderNode("ringer_selector_blurred")
+    private var lastBlurPx = -1f
 
     fun setOrientation(horizontal: Boolean) {
         if (isHorizontal == horizontal) return
@@ -5142,6 +5301,13 @@ internal class RingerSelectorView(
     fun setCustomForeground(color: Int?) {
         if (customForeground == color) return
         customForeground = color
+        invalidate()
+    }
+
+    fun setPalette(palette: SoundModePalette) {
+        if (this.palette == palette) return
+        this.palette = palette
+        solidCurtainBounds.setEmpty()
         invalidate()
     }
 
@@ -5165,10 +5331,32 @@ internal class RingerSelectorView(
         }
     }
 
+    fun setDndEnabled(enabled: Boolean, animate: Boolean = false) {
+        val changed = this.dndEnabled != enabled
+        this.dndEnabled = enabled
+        if (isDragging && dragAxis == DragAxis.CROSS) return
+        val target = if (enabled) 1f else 0f
+        if (animate && (changed || abs(dndCoverProgress - target) > 0.01f)) {
+            dndPeeling = !enabled
+            if (enabled) triggerMoonAnimation()
+            animateDndCoverTo(target)
+        } else {
+            dndCoverAnimator?.cancel()
+            dndCoverProgress = target
+            dndPeeling = false
+            moonAnimProgress = 1f
+            invalidate()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         snapAnimator?.cancel()
         liftAnimator?.cancel()
         iconAnimator?.cancel()
+        dndCoverAnimator?.cancel()
+        moonAnimator?.cancel()
+        selectorContentNode.discardDisplayList()
+        blurredContentNode.discardDisplayList()
         super.onDetachedFromWindow()
     }
 
@@ -5193,27 +5381,97 @@ internal class RingerSelectorView(
         val trackRadius = min(tW, tH) * 0.5f
 
         trackRect.set(tLeft, tTop, tRight, tBottom)
-        trackPaint.color = if (lightFg) 0x54000000 else 0x26000000
-        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint)
+        trackClipPath.reset()
+        trackClipPath.addRoundRect(trackRect, trackRadius, trackRadius, Path.Direction.CW)
 
-        trackRimPaint.strokeWidth = shortSide * 0.012f
-        trackRimPaint.color = WhatWidgetCardView.dimColor(fgColor, 0.14f)
-        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackRimPaint)
-
-        // 3 evenly spaced slot centers inside the full-pill track.
         val innerPad = min(tW, tH) * 0.075f
         val slotW: Float
         val slotH: Float
-        val step: Float
         if (isHorizontal) {
             slotW = (tW - innerPad * 2f) / 3f
             slotH = tH - innerPad * 2f
-            step = slotW
         } else {
             slotW = tW - innerPad * 2f
             slotH = (tH - innerPad * 2f) / 3f
-            step = slotH
         }
+        val baseIconSize = min(slotW, slotH) * 0.68f
+
+        val isTransitioning = dndCoverProgress in 0.002f..0.998f
+        val useHwBlur = canvas.isHardwareAccelerated && isTransitioning && width > 0 && height > 0
+
+        if (useHwBlur) {
+            selectorContentNode.setPosition(0, 0, width, height)
+            val rec = selectorContentNode.beginRecording(width, height)
+            drawSelectorContent(
+                canvas = rec,
+                baseFg = baseFg,
+                fgColor = fgColor,
+                lightFg = lightFg,
+                tLeft = tLeft,
+                tTop = tTop,
+                tW = tW,
+                tH = tH,
+                trackRadius = trackRadius,
+                innerPad = innerPad,
+                slotW = slotW,
+                slotH = slotH,
+                baseIconSize = baseIconSize,
+            )
+            selectorContentNode.endRecording()
+            canvas.drawRenderNode(selectorContentNode)
+        } else if (dndCoverProgress < 0.998f) {
+            drawSelectorContent(
+                canvas = canvas,
+                baseFg = baseFg,
+                fgColor = fgColor,
+                lightFg = lightFg,
+                tLeft = tLeft,
+                tTop = tTop,
+                tW = tW,
+                tH = tH,
+                trackRadius = trackRadius,
+                innerPad = innerPad,
+                slotW = slotW,
+                slotH = slotH,
+                baseIconSize = baseIconSize,
+            )
+        }
+
+        // DND cover strictly clipped to the inner full-pill track (never outer glass frame).
+        if (dndCoverProgress > 0.002f) {
+            drawDndCurtain(canvas, fgColor, shortSide, baseIconSize, useHwBlur)
+        }
+
+        // Crisp inner track rim drawn on top so the pill edge stays unified over both states.
+        trackRimPaint.strokeWidth = shortSide * 0.012f
+        trackRimPaint.color = if (dndCoverProgress > 0.5f) {
+            WhatWidgetCardView.dimColor(Color.WHITE, 0.22f)
+        } else {
+            WhatWidgetCardView.dimColor(fgColor, 0.14f)
+        }
+        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackRimPaint)
+    }
+
+    private fun drawSelectorContent(
+        canvas: Canvas,
+        baseFg: Int,
+        fgColor: Int,
+        lightFg: Boolean,
+        tLeft: Float,
+        tTop: Float,
+        tW: Float,
+        tH: Float,
+        trackRadius: Float,
+        innerPad: Float,
+        slotW: Float,
+        slotH: Float,
+        baseIconSize: Float,
+    ) {
+        val rawTrack = palette.trackColor ?: if (lightFg) 0x54000000 else 0x26000000
+        trackPaint.color = if (isAod) WhatWidgetCardView.dimColor(rawTrack, 0.55f) else rawTrack
+        canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint)
+
+        val step = if (isHorizontal) slotW else slotH
 
         // Sliding full-pill thumb with tactile touchLift + rubber-band squish-stretch.
         val stretchAbs = abs(pullStretch).coerceIn(0f, 1f)
@@ -5241,14 +5499,16 @@ internal class RingerSelectorView(
         thumbRect.set(thumbCx - thumbHalfW, thumbCy - thumbHalfH, thumbCx + thumbHalfW, thumbCy + thumbHalfH)
         val thumbRadius = min(thumbW, thumbH) * 0.5f
 
-        thumbPaint.color = fgColor
+        val rawThumb = palette.selectorPillColor ?: baseFg
+        val thumbColor = if (isAod) WhatWidgetCardView.dimColor(rawThumb, 0.78f) else rawThumb
+        thumbPaint.color = thumbColor
         canvas.drawRoundRect(thumbRect, thumbRadius, thumbRadius, thumbPaint)
 
-        // Draw all 3 icons; high-contrast dark ink on the active slot, muted translucent on others.
-        val iconSize = min(slotW, slotH) * 0.68f
-        val activeColor = contrastingIconColor(fgColor)
-        val inactiveColor = WhatWidgetCardView.dimColor(fgColor, 0.66f)
-        val activeIndex = thumbPos.roundToInt().coerceIn(0, 2)
+        // Draw all 3 icons with smooth proximity-interpolated color & subtle scale pop.
+        val rawActive = palette.selectedIconColor ?: contrastingIconColor(rawThumb)
+        val activeColor = if (isAod) WhatWidgetCardView.dimColor(rawActive, 0.85f) else rawActive
+        val rawInactive = palette.iconsColor ?: WhatWidgetCardView.dimColor(baseFg, 0.66f)
+        val inactiveColor = if (isAod) WhatWidgetCardView.dimColor(rawInactive, 0.66f) else rawInactive
 
         for (mode in RingerMode.entries) {
             val i = mode.index
@@ -5263,24 +5523,174 @@ internal class RingerSelectorView(
                 tTop + innerPad + slotH * (i + 0.5f)
             }
 
-            // Gently nudge the active icon along with the rubber-band thumb.
-            val isActive = i == activeIndex
-            val iconCx = if (isActive && isHorizontal) (slotCx + (thumbCx - slotCx) * 0.35f) else slotCx
-            val iconCy = if (isActive && !isHorizontal) (slotCy + (thumbCy - slotCy) * 0.35f) else slotCy
+            val proximity = (1f - abs(thumbPos - i)).coerceIn(0f, 1f)
+            val nudge = proximity * 0.35f
+            val iconCx = if (isHorizontal) (slotCx + (thumbCx - slotCx) * nudge) else slotCx
+            val iconCy = if (!isHorizontal) (slotCy + (thumbCy - slotCy) * nudge) else slotCy
 
+            val iconColor = lerpColor(inactiveColor, activeColor, proximity)
+            val scaledSize = baseIconSize * (1f + 0.06f * proximity)
             val animProg = if (mode == animatedMode) iconAnimProgress else 1f
             RingerIconDrawer.draw(
                 canvas = canvas,
                 mode = mode,
                 cx = iconCx,
                 cy = iconCy,
-                size = iconSize,
-                color = if (isActive) activeColor else inactiveColor,
+                size = scaledSize,
+                color = iconColor,
                 fillPaint = iconFillPaint,
                 strokePaint = iconStrokePaint,
                 animProgress = animProg,
             )
         }
+    }
+
+    private fun drawDndCurtain(
+        canvas: Canvas,
+        fgColor: Int,
+        shortSide: Float,
+        baseIconSize: Float,
+        useHwBlur: Boolean,
+    ) {
+        val p = dndCoverProgress.coerceIn(0f, 1f)
+        val tLeft = trackRect.left
+        val tTop = trackRect.top
+        val tRight = trackRect.right
+        val tBottom = trackRect.bottom
+        val tW = tRight - tLeft
+        val tH = tBottom - tTop
+
+        // Smoothstep tint ramp: near see-through frosted glass -> solid purple by ~60% pull.
+        val solidity = (p / 0.60f).coerceIn(0f, 1f)
+        val easedSolidity = solidity * solidity * (3f - 2f * solidity)
+        val coverAlpha = 0.16f + 0.84f * easedSolidity
+
+        val cStart = if (isAod) 0xFF4A357A.toInt() else palette.dndCoverColor
+        val cEnd = if (isAod) 0xFF34225E.toInt() else shadeColor(palette.dndCoverColor, 0.78f)
+
+        val saveOuter = canvas.save()
+        canvas.clipPath(trackClipPath)
+
+        // Reuse the full two-tone cover gradient across the entire pill track.
+        if (solidCurtainBounds != trackRect ||
+            solidCurtainHorizontal != isHorizontal ||
+            lastSolidCoverColor != cStart
+        ) {
+            solidCurtainBounds.set(trackRect)
+            solidCurtainHorizontal = isHorizontal
+            lastSolidCoverColor = cStart
+            curtainPaint.shader = LinearGradient(
+                tLeft,
+                tTop,
+                tRight,
+                tBottom,
+                cStart,
+                cEnd,
+                Shader.TileMode.CLAMP,
+            )
+        }
+
+        if (p >= 0.995f) {
+            curtainPaint.alpha = 255
+            canvas.drawRect(trackRect, curtainPaint)
+        } else {
+            // Determine swipe direction along the cross axis.
+            val movingPositive = if (!dndPeeling) dndSwipeDir >= 0 else dndSwipeDir < 0
+
+            // Render uniform frosted blur + purple tint into one layer, then mask BOTH together
+            // with a wide 5-stop smoothstep DST_IN gradient so the entire cover region is blurred
+            // and the leading edge melts invisibly with zero harsh line.
+            val layerId = canvas.saveLayer(trackRect, null)
+
+            if (useHwBlur) {
+                val blurPx = (shortSide * 0.14f).coerceAtLeast(10f)
+                blurredContentNode.setPosition(0, 0, width, height)
+                if (abs(blurPx - lastBlurPx) > 0.5f) {
+                    lastBlurPx = blurPx
+                    blurredContentNode.setRenderEffect(
+                        RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP),
+                    )
+                }
+                val blurRec = blurredContentNode.beginRecording(width, height)
+                blurRec.drawRenderNode(selectorContentNode)
+                blurredContentNode.endRecording()
+                canvas.drawRenderNode(blurredContentNode)
+            }
+
+            curtainPaint.alpha = (coverAlpha * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawRect(trackRect, curtainPaint)
+
+            // Wide smoothstep feather window: guaranteed 0 everywhere at p=0 and 1 everywhere at p=1.
+            val featherFrac = 0.55f * ((1f - p) / 0.22f).coerceIn(0f, 1f)
+            val safeFeather = featherFrac.coerceAtLeast(0.01f)
+            val fadePos = p * (1f + safeFeather)
+            val opaquePos = fadePos - safeFeather
+
+            val x0: Float
+            val y0: Float
+            val x1: Float
+            val y1: Float
+            if (!isHorizontal) {
+                y0 = tTop
+                y1 = tTop
+                if (movingPositive) {
+                    x0 = tLeft + tW * opaquePos
+                    x1 = tLeft + tW * fadePos
+                } else {
+                    x0 = tRight - tW * opaquePos
+                    x1 = tRight - tW * fadePos
+                }
+            } else {
+                x0 = tLeft
+                x1 = tLeft
+                if (movingPositive) {
+                    y0 = tTop + tH * opaquePos
+                    y1 = tTop + tH * fadePos
+                } else {
+                    y0 = tBottom - tH * opaquePos
+                    y1 = tBottom - tH * fadePos
+                }
+            }
+
+            maskPaint.shader = LinearGradient(
+                x0,
+                y0,
+                x1,
+                y1,
+                MASK_COLORS,
+                MASK_STOPS,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(trackRect, maskPaint)
+            canvas.restoreToCount(layerId)
+        }
+
+        // Crescent moon rigidly slides 1:1 with the cover across the full-pill track.
+        val moonShiftX = if (!isHorizontal) {
+            (if (!dndPeeling) -dndSwipeDir else dndSwipeDir) * tW * (1f - p)
+        } else {
+            0f
+        }
+        val moonShiftY = if (isHorizontal) {
+            (if (!dndPeeling) -dndSwipeDir else dndSwipeDir) * tH * (1f - p)
+        } else {
+            0f
+        }
+        val baseMoonColor = if (isAod) fgColor else palette.dndCoverIconColor
+        val moonAlpha = (0.30f + 0.70f * ((p - 0.08f) / 0.44f).coerceIn(0f, 1f))
+        val moonSize = baseIconSize * 1.18f
+        val moonColor = WhatWidgetCardView.dimColor(baseMoonColor, moonAlpha)
+        RingerIconDrawer.drawCrescentMoon(
+            canvas = canvas,
+            cx = trackRect.centerX() + moonShiftX,
+            cy = trackRect.centerY() + moonShiftY,
+            size = moonSize,
+            color = moonColor,
+            fillPaint = iconFillPaint,
+            animProgress = moonAnimProgress,
+        )
+
+        canvas.restoreToCount(saveOuter)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -5295,7 +5705,9 @@ internal class RingerSelectorView(
         val tH = (h - inset * 2f).coerceAtLeast(2f)
         val innerPad = min(tW, tH) * 0.075f
         val span = ((if (isHorizontal) tW else tH) - innerPad * 2f).coerceAtLeast(3f)
+        val crossSpan = (if (isHorizontal) tH else tW).coerceAtLeast(2f) * 0.90f
         val slotLen = span / 3f
+        val slop = shortSide * 0.055f
 
         fun rawPosAt(ev: MotionEvent): Float {
             val coord = if (isHorizontal) ev.x - (inset + innerPad) else ev.y - (inset + innerPad)
@@ -5323,58 +5735,121 @@ internal class RingerSelectorView(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onInteractionStart?.invoke()
                 snapAnimator?.cancel()
+                dndCoverAnimator?.cancel()
                 isDragging = true
                 hasDragged = false
+                dragAxis = DragAxis.NONE
                 pullDismissArmed = false
+                dndThresholdCrossed = false
                 downX = event.x
                 downY = event.y
                 downPos = thumbPos
                 lastTouchPos = rawPosAt(event)
                 lastDetent = thumbPos.roundToInt().coerceIn(0, 2)
-                animateLiftTo(1f)
+                if (!dndEnabled) {
+                    animateLiftTo(1f)
+                }
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (!isDragging) return false
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val dist = abs(if (isHorizontal) event.x - downX else event.y - downY)
-                if (dist > shortSide * 0.06f) {
-                    hasDragged = true
-                }
-                if (hasDragged) {
-                    val currentRaw = rawPosAt(event)
-                    val velocityPull = ((currentRaw - lastTouchPos) * 2.8f).coerceIn(-0.6f, 0.6f)
-                    lastTouchPos = currentRaw
+                val primaryDelta = if (isHorizontal) event.x - downX else event.y - downY
+                val crossDelta = if (isHorizontal) event.y - downY else event.x - downX
 
-                    val excess = when {
-                        currentRaw < 0f -> -currentRaw
-                        currentRaw > 2f -> currentRaw - 2f
-                        else -> 0f
-                    }
-                    val armed = excess >= 0.65f
-                    if (armed && !pullDismissArmed && onPullDismiss != null) {
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    }
-                    pullDismissArmed = armed
-
-                    val (dampedPos, overscrollStretch) = applyRubberBand(currentRaw)
-                    thumbPos = dampedPos
-                    pullStretch = if (overscrollStretch != 0f) overscrollStretch else velocityPull
-                    onRubberBandChange?.invoke(overscrollStretch, abs(overscrollStretch))
-
-                    val nearest = dampedPos.roundToInt().coerceIn(0, 2)
-                    if (nearest != lastDetent) {
-                        lastDetent = nearest
-                        val nextMode = RingerMode.fromIndex(nearest)
-                        if (nextMode != selectedMode) {
-                            selectedMode = nextMode
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            triggerIconAnimation(nextMode)
-                            onModeChanged?.invoke(nextMode)
+                if (dragAxis == DragAxis.NONE) {
+                    if (abs(primaryDelta) > slop || abs(crossDelta) > slop) {
+                        hasDragged = true
+                        val crossRatio = if (dndEnabled) 0.85f else 1.15f
+                        if (abs(crossDelta) > abs(primaryDelta) * crossRatio) {
+                            dragAxis = DragAxis.CROSS
+                            dndSwipeDir = if (crossDelta >= 0f) 1 else -1
+                            dndPeeling = dndEnabled
+                            animateLiftTo(0f)
+                        } else {
+                            dragAxis = DragAxis.PRIMARY
                         }
                     }
-                    invalidate()
+                }
+
+                when (dragAxis) {
+                    DragAxis.NONE -> Unit
+
+                    DragAxis.CROSS -> {
+                        if (!dndPeeling) {
+                            if (abs(crossDelta) > slop * 0.4f) {
+                                dndSwipeDir = if (crossDelta >= 0f) 1 else -1
+                            }
+                            val progress = (abs(crossDelta) / crossSpan).coerceIn(0f, 1f)
+                            dndCoverProgress = progress
+                            val crossed = progress >= 0.45f
+                            if (crossed != dndThresholdCrossed) {
+                                dndThresholdCrossed = crossed
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        } else {
+                            if (abs(crossDelta) > slop * 0.4f) {
+                                dndSwipeDir = if (crossDelta >= 0f) 1 else -1
+                            }
+                            val peelFrac = (abs(crossDelta) / crossSpan).coerceIn(0f, 1f)
+                            dndCoverProgress = (1f - peelFrac).coerceIn(0f, 1f)
+                            val crossed = dndCoverProgress <= 0.55f
+                            if (crossed != dndThresholdCrossed) {
+                                dndThresholdCrossed = crossed
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        }
+                        invalidate()
+                    }
+
+                    DragAxis.PRIMARY -> {
+                        if (dndEnabled) {
+                            // While DND curtain is active, allow gentle pull-to-dismiss wiggle
+                            // without changing the ringer mode hidden underneath.
+                            val rawFrac = (primaryDelta / (span * 0.85f))
+                            val band = (rawFrac.sign * (1f - exp(-abs(rawFrac) * 1.8f))).coerceIn(-1f, 1f)
+                            val armed = abs(primaryDelta) >= span * 0.55f
+                            if (armed && !pullDismissArmed && onPullDismiss != null) {
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            pullDismissArmed = armed
+                            onRubberBandChange?.invoke(band, abs(band))
+                        } else {
+                            val currentRaw = rawPosAt(event)
+                            val velocityPull = ((currentRaw - lastTouchPos) * 2.8f).coerceIn(-0.6f, 0.6f)
+                            lastTouchPos = currentRaw
+
+                            val excess = when {
+                                currentRaw < 0f -> -currentRaw
+                                currentRaw > 2f -> currentRaw - 2f
+                                else -> 0f
+                            }
+                            val armed = excess >= 0.65f
+                            if (armed && !pullDismissArmed && onPullDismiss != null) {
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            pullDismissArmed = armed
+
+                            val (dampedPos, overscrollStretch) = applyRubberBand(currentRaw)
+                            thumbPos = dampedPos
+                            pullStretch = if (overscrollStretch != 0f) overscrollStretch else velocityPull
+                            onRubberBandChange?.invoke(overscrollStretch, abs(overscrollStretch))
+
+                            val nearest = dampedPos.roundToInt().coerceIn(0, 2)
+                            if (nearest != lastDetent) {
+                                lastDetent = nearest
+                                val nextMode = RingerMode.fromIndex(nearest)
+                                if (nextMode != selectedMode) {
+                                    selectedMode = nextMode
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    triggerIconAnimation(nextMode)
+                                    onModeChanged?.invoke(nextMode)
+                                }
+                            }
+                            invalidate()
+                        }
+                    }
                 }
                 return true
             }
@@ -5384,12 +5859,47 @@ internal class RingerSelectorView(
                 -> {
                 if (!isDragging) return false
                 isDragging = false
-                val shouldDismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                val axis = dragAxis
+                dragAxis = DragAxis.NONE
+                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val shouldDismiss = !cancelled &&
                     hasDragged &&
                     pullDismissArmed &&
                     onPullDismiss != null
                 pullDismissArmed = false
                 parent?.requestDisallowInterceptTouchEvent(false)
+
+                if (axis == DragAxis.CROSS) {
+                    val targetDnd = when {
+                        cancelled -> dndEnabled
+                        !dndPeeling -> dndCoverProgress >= 0.45f
+                        else -> dndCoverProgress > 0.55f
+                    }
+                    val changed = targetDnd != dndEnabled
+                    dndEnabled = targetDnd
+                    animateDndCoverTo(if (targetDnd) 1f else 0f)
+                    if (changed) {
+                        if (targetDnd) triggerMoonAnimation()
+                        onDndChanged?.invoke(targetDnd)
+                    }
+                    onInteractionEnd?.invoke()
+                    return true
+                }
+
+                if (dndEnabled) {
+                    if (shouldDismiss) {
+                        onRubberBandChange?.invoke(0f, 0f)
+                        onPullDismiss?.invoke()
+                    } else {
+                        if (!hasDragged && !cancelled) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            triggerMoonAnimation()
+                        }
+                        onRubberBandChange?.invoke(0f, 0f)
+                        onInteractionEnd?.invoke()
+                    }
+                    return true
+                }
 
                 val targetIdx = if (!hasDragged) {
                     rawPosAt(event).roundToInt().coerceIn(0, 2)
@@ -5418,6 +5928,40 @@ internal class RingerSelectorView(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun animateDndCoverTo(target: Float) {
+        dndCoverAnimator?.cancel()
+        val start = dndCoverProgress
+        if (abs(start - target) < 0.005f) {
+            dndCoverProgress = target
+            if (target == 0f || target == 1f) dndPeeling = false
+            invalidate()
+            return
+        }
+        dndCoverAnimator = ValueAnimator.ofFloat(start, target).apply {
+            duration = 280L
+            interpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
+            addUpdateListener { anim ->
+                dndCoverProgress = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun triggerMoonAnimation() {
+        moonAnimator?.cancel()
+        moonAnimProgress = 0f
+        moonAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 360L
+            interpolator = PathInterpolator(0.2f, 1.0f, 0.3f, 1.0f)
+            addUpdateListener { anim ->
+                moonAnimProgress = anim.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun animateLiftTo(target: Float) {
@@ -5477,9 +6021,37 @@ internal class RingerSelectorView(
         }
     }
 
+    private fun lerpColor(start: Int, end: Int, fraction: Float): Int {
+        val f = fraction.coerceIn(0f, 1f)
+        val a = (Color.alpha(start) + (Color.alpha(end) - Color.alpha(start)) * f).roundToInt()
+        val r = (Color.red(start) + (Color.red(end) - Color.red(start)) * f).roundToInt()
+        val g = (Color.green(start) + (Color.green(end) - Color.green(start)) * f).roundToInt()
+        val b = (Color.blue(start) + (Color.blue(end) - Color.blue(start)) * f).roundToInt()
+        return Color.argb(a, r, g, b)
+    }
+
+    private val shadeHsv = FloatArray(3)
+
+    private fun shadeColor(color: Int, valueFactor: Float): Int {
+        Color.colorToHSV(color, shadeHsv)
+        shadeHsv[2] = (shadeHsv[2] * valueFactor).coerceIn(0f, 1f)
+        return Color.HSVToColor(Color.alpha(color), shadeHsv)
+    }
+
     private fun luminance(color: Int): Float =
         (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f
 
     private fun contrastingIconColor(bg: Int): Int =
         if (luminance(bg) > 0.55f) 0xE614161A.toInt() else Color.WHITE
+
+    private companion object {
+        val MASK_COLORS = intArrayOf(
+            0xFF000000.toInt(), // 100% opaque
+            0xD7000000.toInt(), // 84.4% smoothstep(0.75)
+            0x80000000.toInt(), // 50%   smoothstep(0.50)
+            0x28000000,         // 15.6% smoothstep(0.25)
+            0x00000000,         // 0%    transparent
+        )
+        val MASK_STOPS = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+    }
 }

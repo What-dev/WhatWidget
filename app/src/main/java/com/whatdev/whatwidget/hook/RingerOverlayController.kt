@@ -21,7 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import com.whatdev.whatwidget.BackgroundMode
 import com.whatdev.whatwidget.BrightnessExpandDirection
@@ -203,18 +203,25 @@ internal class RingerOverlayController(
         )
 
         val customFg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
-        val liveMode = ringerController.refreshNow()
-        anchorCard.setRingerMode(liveMode)
+        val liveSnap = ringerController.refreshNow()
+        anchorCard.setRingerMode(liveSnap.mode)
+        anchorCard.setDndEnabled(liveSnap.dndEnabled)
         val selector = RingerSelectorView(ctx).apply {
             setOrientation(isHorizontal)
             setCustomForeground(customFg)
-            setRingerMode(liveMode, animate = false)
+            setPalette(settings.soundModePalette)
+            setRingerMode(liveSnap.mode, animate = false)
+            setDndEnabled(liveSnap.dndEnabled, animate = false)
             onInteractionStart = {
                 main.removeCallbacks(autoCollapseRunnable)
             }
             onModeChanged = { nextMode ->
                 ringerController.setMode(nextMode)
                 anchorCard.setRingerMode(nextMode)
+            }
+            onDndChanged = { enabled ->
+                ringerController.setDndEnabled(enabled)
+                anchorCard.setDndEnabled(enabled)
             }
             onRubberBandChange = { axisDelta, stretch ->
                 if (isHorizontal) {
@@ -263,8 +270,9 @@ internal class RingerOverlayController(
         anchorCard.alpha = 0f
         anchorCard.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 
-        ringerUnsubscribe = ringerController.observe { mode ->
-            selector.setRingerMode(mode, animate = true)
+        ringerUnsubscribe = ringerController.observe { snap ->
+            selector.setRingerMode(snap.mode, animate = true)
+            selector.setDndEnabled(snap.dndEnabled, animate = true)
         }
 
         val detachListener = object : View.OnAttachStateChangeListener {
@@ -284,9 +292,9 @@ internal class RingerOverlayController(
 
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = EXPAND_DURATION_MS
-            interpolator = DecelerateInterpolator(2f)
+            interpolator = PathInterpolator(0.22f, 1.08f, 0.36f, 1.0f)
             addUpdateListener { va ->
-                val t = va.animatedFraction
+                val t = va.animatedValue as Float
                 applyInterpolatedRect(expandedCard, startRect, targetRect, t)
                 selector.alpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
             }
@@ -342,9 +350,9 @@ internal class RingerOverlayController(
             }
             val anim = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = COLLAPSE_DURATION_MS
-                interpolator = DecelerateInterpolator(1.8f)
+                interpolator = PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f)
                 addUpdateListener { va ->
-                    val t = va.animatedFraction
+                    val t = va.animatedValue as Float
                     applyInterpolatedRect(card, fromRect, startRect, t)
                     activeSelector?.alpha = (1f - t * 0.85f).coerceIn(0f, 1f)
                 }
@@ -567,7 +575,7 @@ internal class RingerOverlayController(
 
     private companion object {
         const val EXPAND_SCALE_FACTOR = 2.28f
-        const val EXPAND_DURATION_MS = 220L
+        const val EXPAND_DURATION_MS = 240L
         const val COLLAPSE_DURATION_MS = 180L
         const val AUTO_COLLAPSE_DELAY_MS = 3_000L
     }

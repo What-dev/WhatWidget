@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -67,6 +68,8 @@ import com.whatdev.whatwidget.OtherWidgetsMode
 import com.whatdev.whatwidget.ProgressMetricMode
 import com.whatdev.whatwidget.ProgressSpan
 import com.whatdev.whatwidget.ProgressSubtitleMode
+import com.whatdev.whatwidget.SoundModeDndIconStyle
+import com.whatdev.whatwidget.SoundModePalette
 import com.whatdev.whatwidget.SunMapThemeMode
 import com.whatdev.whatwidget.SystemGaugeColorMode
 import com.whatdev.whatwidget.TemperatureUnit
@@ -1342,13 +1345,185 @@ private fun SoundModeSettings(
 
     HorizontalDivider()
 
+    Text("1×1 DND Icon Style", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    val dndIconStyles = SoundModeDndIconStyle.entries
+    SegmentButton(
+        items = dndIconStyles.map { it.label },
+        selectedIndex = settings.soundModeDndIconStyle.ordinal,
+        onSelectedIndexChange = { idx -> onUpdateSettings(settings.copy(soundModeDndIconStyle = dndIconStyles[idx])) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    HorizontalDivider()
+
+    val palette = settings.soundModePalette
+    val appearance = settings.effectiveAppearance(WidgetKind.SOUND_MODE)
+    val baseFg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else android.graphics.Color.WHITE
+    val isLightFg = (0.299f * android.graphics.Color.red(baseFg) +
+        0.587f * android.graphics.Color.green(baseFg) +
+        0.114f * android.graphics.Color.blue(baseFg)) / 255f > 0.45f
+    val autoTrackColor = if (isLightFg) 0x54000000 else 0x26000000
+    val autoSelectedIconColor = if (isLightFg) 0xE614161A.toInt() else android.graphics.Color.WHITE
+    val auto1x1DndIconColor = if (settings.soundModeDndIconStyle == SoundModeDndIconStyle.FILLED_CIRCLE) {
+        android.graphics.Color.WHITE
+    } else {
+        SoundModePalette.DEFAULT_DND_1X1_ICON_ONLY_COLOR
+    }
+    val hasCustomPalette = palette != SoundModePalette()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("Colors", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+        if (hasCustomPalette) {
+            Button(
+                onClick = { onUpdateSettings(settings.copy(soundModePalette = SoundModePalette())) },
+                modifier = Modifier.height(30.dp),
+            ) {
+                Text("Reset", fontSize = 12.sp)
+            }
+        }
+    }
+
+    PaletteSwatchRow(
+        title = "Selector Icons",
+        subtitle = "Unselected selector icons & 1×1 ringer icon",
+        color = palette.iconsColor ?: baseFg,
+        isAuto = palette.iconsColor == null,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(iconsColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "Dark Track",
+        subtitle = "Inner full-pill background behind selector options",
+        color = palette.trackColor ?: autoTrackColor,
+        isAuto = palette.trackColor == null,
+        allowAlpha = true,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(trackColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "Selector Pill",
+        subtitle = "Sliding highlight behind the active mode",
+        color = palette.selectorPillColor ?: baseFg,
+        isAuto = palette.selectorPillColor == null,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(selectorPillColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "Selected Icon",
+        subtitle = "Active icon inside the sliding selector pill",
+        color = palette.selectedIconColor ?: autoSelectedIconColor,
+        isAuto = palette.selectedIconColor == null,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(selectedIconColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "DND Cover",
+        subtitle = "Expanded swipe cover tint (auto-shaded into a gradient)",
+        color = palette.dndCoverColor,
+        isAuto = false,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(dndCoverColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "DND Cover Icon",
+        subtitle = "Crescent moon icon sliding with the cover",
+        color = palette.dndCoverIconColor,
+        isAuto = false,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(dndCoverIconColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "1×1 DND Circle Background",
+        subtitle = "Filled circle behind the moon in Circle Fill mode",
+        color = palette.dnd1x1CircleColor,
+        isAuto = false,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(dnd1x1CircleColor = it))) },
+    )
+    PaletteSwatchRow(
+        title = "1×1 DND Icon",
+        subtitle = "Crescent moon in both Icon Only & Circle Fill modes",
+        color = palette.dnd1x1IconColor ?: auto1x1DndIconColor,
+        isAuto = palette.dnd1x1IconColor == null,
+        allowAlpha = false,
+        colors = colors,
+        onColorChange = { onUpdateSettings(settings.copy(soundModePalette = palette.copy(dnd1x1IconColor = it))) },
+    )
+
+    HorizontalDivider()
+
     WidgetOverrideSection(
         kind = WidgetKind.SOUND_MODE,
         settings = settings,
         colors = colors,
-        foregroundLabel = "Custom icon & pill color",
+        foregroundLabel = "Custom base foreground color",
         onUpdateSettings = onUpdateSettings,
     )
+}
+
+@Composable
+private fun PaletteSwatchRow(
+    title: String,
+    subtitle: String,
+    color: Int,
+    isAuto: Boolean,
+    allowAlpha: Boolean,
+    colors: WhatWidgetColors,
+    onColorChange: (Int) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SquircleShape(12.dp))
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+            Text(subtitle, fontSize = 12.sp, color = colors.secondary)
+        }
+        Text(
+            text = if (isAuto) "Auto" else formatHex(color, allowAlpha),
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            color = colors.secondary,
+        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color(color))
+                .border(1.dp, colors.divider, CircleShape),
+        )
+    }
+
+    if (showDialog) {
+        ColorPickerDialog(
+            title = title,
+            initialColor = color,
+            allowAlpha = allowAlpha,
+            colors = colors,
+            onDismiss = { showDialog = false },
+            onConfirm = { picked ->
+                showDialog = false
+                onColorChange(picked)
+            },
+        )
+    }
 }
 
 @Composable

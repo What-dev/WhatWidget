@@ -378,11 +378,16 @@ internal class WidgetBridge(
             val ringer = ringerModeController
             if (ringer != null) {
                 view.bindAttachLifecycle {
-                    ringer.observe { mode -> view.setRingerMode(mode) }
+                    ringer.observe { snap ->
+                        view.setRingerMode(snap.mode)
+                        view.setDndEnabled(snap.dndEnabled)
+                    }
                 }
                 view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     if (view.isAttachedToWindow && view.isShown) {
-                        view.setRingerMode(ringer.refreshNow())
+                        val snap = ringer.refreshNow()
+                        view.setRingerMode(snap.mode)
+                        view.setDndEnabled(snap.dndEnabled)
                     }
                 }
                 if (!isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url) {

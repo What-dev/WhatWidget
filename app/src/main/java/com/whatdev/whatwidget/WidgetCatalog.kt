@@ -296,6 +296,32 @@ enum class RingerMode(val index: Int, val label: String) {
     }
 }
 
+enum class SoundModeDndIconStyle(val key: String, val label: String) {
+    ICON_ONLY("icon_only", "Icon Only"),
+    FILLED_CIRCLE("filled_circle", "Circle Fill");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: ICON_ONLY
+    }
+}
+
+data class SoundModePalette(
+    val iconsColor: Int? = null,
+    val trackColor: Int? = null,
+    val selectorPillColor: Int? = null,
+    val selectedIconColor: Int? = null,
+    val dndCoverColor: Int = DEFAULT_DND_COVER_COLOR,
+    val dndCoverIconColor: Int = Color.WHITE,
+    val dnd1x1CircleColor: Int = DEFAULT_DND_1X1_CIRCLE_COLOR,
+    val dnd1x1IconColor: Int? = null,
+) {
+    companion object {
+        const val DEFAULT_DND_COVER_COLOR = 0xFF7C4DFF.toInt()
+        const val DEFAULT_DND_1X1_CIRCLE_COLOR = 0xFF7C4DFF.toInt()
+        const val DEFAULT_DND_1X1_ICON_ONLY_COLOR = 0xFFB388FF.toInt()
+    }
+}
+
 enum class WindRingColorMode(val key: String, val label: String) {
     /** Classic orange full circular gauge. */
     ORANGE("orange", "Orange"),
@@ -825,6 +851,8 @@ data class WhatWidgetSettings(
     val brightnessAutoCollapse: Boolean = true,
     val soundModeExpandDirection: BrightnessExpandDirection = BrightnessExpandDirection.AUTO,
     val soundModeAutoCollapse: Boolean = true,
+    val soundModeDndIconStyle: SoundModeDndIconStyle = SoundModeDndIconStyle.ICON_ONLY,
+    val soundModePalette: SoundModePalette = SoundModePalette(),
     val lockScreenLongPressMenu: Boolean = true,
     val containerSizes: Map<String, GridSize> = emptyMap(),
     val containerSizesUpdatedAt: Long = 0L,
@@ -912,6 +940,15 @@ data class WhatWidgetSettings(
         editor.putBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, brightnessAutoCollapse)
         editor.putString(KEY_SOUND_MODE_EXPAND_DIR, soundModeExpandDirection.key)
         editor.putBoolean(KEY_SOUND_MODE_AUTO_COLLAPSE, soundModeAutoCollapse)
+        editor.putString(KEY_SOUND_MODE_DND_ICON_STYLE, soundModeDndIconStyle.key)
+        putNullableInt(editor, KEY_SOUND_MODE_ICONS_COLOR, soundModePalette.iconsColor)
+        putNullableInt(editor, KEY_SOUND_MODE_TRACK_COLOR, soundModePalette.trackColor)
+        putNullableInt(editor, KEY_SOUND_MODE_PILL_COLOR, soundModePalette.selectorPillColor)
+        putNullableInt(editor, KEY_SOUND_MODE_SELECTED_ICON_COLOR, soundModePalette.selectedIconColor)
+        editor.putInt(KEY_SOUND_MODE_DND_COVER_COLOR, soundModePalette.dndCoverColor)
+        editor.putInt(KEY_SOUND_MODE_DND_COVER_ICON_COLOR, soundModePalette.dndCoverIconColor)
+        editor.putInt(KEY_SOUND_MODE_DND_1X1_CIRCLE_COLOR, soundModePalette.dnd1x1CircleColor)
+        putNullableInt(editor, KEY_SOUND_MODE_DND_1X1_ICON_COLOR, soundModePalette.dnd1x1IconColor)
         editor.putBoolean(KEY_LOCKSCREEN_LONG_PRESS, lockScreenLongPressMenu)
         editor.putString(KEY_CONTAINER_SIZES, encodeContainerSizes(containerSizes))
         editor.putLong(KEY_CONTAINER_SIZES_TS, containerSizesUpdatedAt)
@@ -1002,6 +1039,22 @@ data class WhatWidgetSettings(
         const val KEY_BRIGHTNESS_AUTO_COLLAPSE = "brightness_auto_collapse"
         const val KEY_SOUND_MODE_EXPAND_DIR = "sound_mode_expand_direction"
         const val KEY_SOUND_MODE_AUTO_COLLAPSE = "sound_mode_auto_collapse"
+        const val KEY_SOUND_MODE_DND_ICON_STYLE = "sound_mode_dnd_icon_style"
+        const val KEY_SOUND_MODE_ICONS_COLOR = "sound_mode_icons_color"
+        const val KEY_SOUND_MODE_TRACK_COLOR = "sound_mode_track_color"
+        const val KEY_SOUND_MODE_PILL_COLOR = "sound_mode_pill_color"
+        const val KEY_SOUND_MODE_SELECTED_ICON_COLOR = "sound_mode_selected_icon_color"
+        const val KEY_SOUND_MODE_DND_COVER_COLOR = "sound_mode_dnd_cover_color"
+        const val KEY_SOUND_MODE_DND_COVER_ICON_COLOR = "sound_mode_dnd_cover_icon_color"
+        const val KEY_SOUND_MODE_DND_1X1_CIRCLE_COLOR = "sound_mode_dnd_1x1_circle_color"
+        const val KEY_SOUND_MODE_DND_1X1_ICON_COLOR = "sound_mode_dnd_1x1_icon_color"
+
+        private fun putNullableInt(editor: SharedPreferences.Editor, key: String, value: Int?) {
+            if (value == null) editor.remove(key) else editor.putInt(key, value)
+        }
+
+        private fun getNullableInt(prefs: SharedPreferences, key: String): Int? =
+            if (prefs.contains(key)) prefs.getInt(key, 0) else null
         const val KEY_LOCKSCREEN_LONG_PRESS = "lockscreen_long_press_menu"
         const val KEY_CONTAINER_SIZES = "widget_container_sizes"
         const val KEY_CONTAINER_SIZES_TS = "widget_container_sizes_ts"
@@ -1178,6 +1231,23 @@ data class WhatWidgetSettings(
                     brightnessAutoCollapse = prefs.getBoolean(KEY_BRIGHTNESS_AUTO_COLLAPSE, true),
                     soundModeExpandDirection = BrightnessExpandDirection.of(prefs.getString(KEY_SOUND_MODE_EXPAND_DIR, null)),
                     soundModeAutoCollapse = prefs.getBoolean(KEY_SOUND_MODE_AUTO_COLLAPSE, true),
+                    soundModeDndIconStyle = SoundModeDndIconStyle.of(prefs.getString(KEY_SOUND_MODE_DND_ICON_STYLE, null)),
+                    soundModePalette = SoundModePalette(
+                        iconsColor = getNullableInt(prefs, KEY_SOUND_MODE_ICONS_COLOR),
+                        trackColor = getNullableInt(prefs, KEY_SOUND_MODE_TRACK_COLOR),
+                        selectorPillColor = getNullableInt(prefs, KEY_SOUND_MODE_PILL_COLOR),
+                        selectedIconColor = getNullableInt(prefs, KEY_SOUND_MODE_SELECTED_ICON_COLOR),
+                        dndCoverColor = prefs.getInt(
+                            KEY_SOUND_MODE_DND_COVER_COLOR,
+                            SoundModePalette.DEFAULT_DND_COVER_COLOR,
+                        ),
+                        dndCoverIconColor = prefs.getInt(KEY_SOUND_MODE_DND_COVER_ICON_COLOR, Color.WHITE),
+                        dnd1x1CircleColor = prefs.getInt(
+                            KEY_SOUND_MODE_DND_1X1_CIRCLE_COLOR,
+                            SoundModePalette.DEFAULT_DND_1X1_CIRCLE_COLOR,
+                        ),
+                        dnd1x1IconColor = getNullableInt(prefs, KEY_SOUND_MODE_DND_1X1_ICON_COLOR),
+                    ),
                     lockScreenLongPressMenu = prefs.getBoolean(KEY_LOCKSCREEN_LONG_PRESS, true),
                     containerSizes = decodeContainerSizes(prefs.getString(KEY_CONTAINER_SIZES, null)),
                     containerSizesUpdatedAt = prefs.getLong(KEY_CONTAINER_SIZES_TS, 0L),

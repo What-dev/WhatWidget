@@ -1,5 +1,6 @@
 package com.whatdev.whatwidget.hook
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,19 +14,27 @@ import com.whatdev.whatwidget.WhatWidgetSpec.TAG
 import java.lang.reflect.Method
 import java.util.concurrent.CopyOnWriteArraySet
 
+internal data class RingerSnapshot(
+    val mode: RingerMode,
+    val dndEnabled: Boolean,
+)
+
 /**
- * Ref-counted live ringer mode observer & setter inside `com.android.systemui`.
+ * Ref-counted live ringer mode & Do Not Disturb observer/setter inside `com.android.systemui`.
  *
  * Uses `AudioManager.getRingerModeInternal()` / `setRingerModeInternal()` (with public `ringerMode`
- * fallback) so switching between **Sound**, **Vibrate**, and **Silent** works reliably on the lock
- * screen and stays in sync with ColorOS's Control Center & Alert Slider.
+ * fallback) and `NotificationManager.setInterruptionFilter()` so switching between **Sound**,
+ * **Vibrate**, **Silent**, and **Do Not Disturb** works directly on the lock screen without unlocking
+ * and stays in sync with ColorOS Control Center & Alert Slider.
  */
 internal class RingerModeController(
     private val hostContext: Context,
 ) {
     private val audioManager: AudioManager? = hostContext.getSystemService(AudioManager::class.java)
+    private val notificationManager: NotificationManager? =
+        hostContext.getSystemService(NotificationManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val listeners = CopyOnWriteArraySet<(RingerMode) -> Unit>()
+    private val listeners = CopyOnWriteArraySet<(RingerSnapshot) -> Unit>()
 
     private val getRingerInternalMethod: Method? = runCatching {
         AudioManager::class.java.getMethod("getRingerModeInternal")
@@ -35,7 +44,7 @@ internal class RingerModeController(
     }.getOrNull()
 
     @Volatile
-    private var cachedMode: RingerMode = readRingerMode()
+    private var cachedSnapshot: RingerSnapshot = readSnapshot()
     private var receiverRegistered = false
 
     private val ringerReceiver = object : BroadcastReceiver() {
@@ -44,18 +53,18 @@ internal class RingerModeController(
         }
     }
 
-    fun currentMode(): RingerMode = cachedMode
+    fun currentSnapshot(): RingerSnapshot = cachedSnapshot
 
-    fun refreshNow(): RingerMode {
-        val fresh = readRingerMode()
-        if (fresh != cachedMode) {
-            cachedMode = fresh
+    fun refreshNow(): RingerSnapshot {
+        val fresh = readSnapshot()
+        if (fresh != cachedSnapshot) {
+            cachedSnapshot = fresh
             notifyListeners(fresh)
         }
         return fresh
     }
 
-    fun observe(listener: (RingerMode) -> Unit): () -> Unit {
+    fun observe(listener: (RingerSnapshot) -> Unit): () -> Unit {
         listeners.add(listener)
         if (listeners.size == 1) {
             registerReceiver()
@@ -89,9 +98,29 @@ internal class RingerModeController(
                 Log.w(TAG, "RingerModeController: failed to set $mode", fallbackErr)
             }
         }
-        if (cachedMode != mode) {
-            cachedMode = mode
-            notifyListeners(mode)
+        val next = cachedSnapshot.copy(mode = mode)
+        if (cachedSnapshot != next) {
+            cachedSnapshot = next
+            notifyListeners(next)
+        }
+    }
+
+    fun setDndEnabled(enabled: Boolean) {
+        val nm = notificationManager ?: return
+        val filter = if (enabled) {
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        } else {
+            NotificationManager.INTERRUPTION_FILTER_ALL
+        }
+        runCatching {
+            nm.setInterruptionFilter(filter)
+        }.onFailure {
+            Log.w(TAG, "RingerModeController: failed to set DND=$enabled", it)
+        }
+        val next = cachedSnapshot.copy(dndEnabled = enabled)
+        if (cachedSnapshot != next) {
+            cachedSnapshot = next
+            notifyListeners(next)
         }
     }
 
@@ -99,6 +128,11 @@ internal class RingerModeController(
         listeners.clear()
         unregisterReceiver()
     }
+
+    private fun readSnapshot(): RingerSnapshot = RingerSnapshot(
+        mode = readRingerMode(),
+        dndEnabled = readDndEnabled(),
+    )
 
     private fun readRingerMode(): RingerMode {
         val am = audioManager ?: return RingerMode.SOUND
@@ -114,17 +148,26 @@ internal class RingerModeController(
         }
     }
 
+    private fun readDndEnabled(): Boolean {
+        val nm = notificationManager ?: return false
+        val filter = runCatching { nm.currentInterruptionFilter }
+            .getOrDefault(NotificationManager.INTERRUPTION_FILTER_ALL)
+        return filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }
+
     private fun registerReceiver() {
         if (receiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(ACTION_INTERNAL_RINGER_MODE_CHANGED)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         runCatching {
             hostContext.registerReceiver(ringerReceiver, filter, Context.RECEIVER_EXPORTED)
             receiverRegistered = true
         }.onFailure {
-            Log.w(TAG, "RingerModeController: failed to register ringer receiver", it)
+            Log.w(TAG, "RingerModeController: failed to register receiver", it)
         }
     }
 
@@ -134,10 +177,10 @@ internal class RingerModeController(
         receiverRegistered = false
     }
 
-    private fun notifyListeners(mode: RingerMode) {
+    private fun notifyListeners(snapshot: RingerSnapshot) {
         mainHandler.post {
             for (listener in listeners) {
-                listener(mode)
+                listener(snapshot)
             }
         }
     }

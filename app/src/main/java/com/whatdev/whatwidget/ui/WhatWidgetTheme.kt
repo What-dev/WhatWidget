@@ -266,6 +266,7 @@ internal fun WidgetPreviewBanner(
     var previewBatteryIdx by remember { mutableIntStateOf(0) }
     var previewBrightness by remember { mutableFloatStateOf(0.65f) }
     var previewRingerMode by remember { mutableStateOf(RingerMode.SOUND) }
+    var previewDndEnabled by remember { mutableStateOf(false) }
 
     val previewYearSamples = remember {
         listOf(
@@ -414,8 +415,16 @@ internal fun WidgetPreviewBanner(
                                         kind == WidgetKind.SOUND_MODE -> {
                                             isClickable = true
                                             setOnClickListener {
-                                                previewRingerMode = RingerMode.fromIndex((previewRingerMode.index + 1) % 3)
-                                                setRingerMode(previewRingerMode)
+                                                if (previewDndEnabled) {
+                                                    previewDndEnabled = false
+                                                    setDndEnabled(false)
+                                                } else if (previewRingerMode == RingerMode.SILENT) {
+                                                    previewDndEnabled = true
+                                                    setDndEnabled(true)
+                                                } else {
+                                                    previewRingerMode = RingerMode.fromIndex((previewRingerMode.index + 1) % 3)
+                                                    setRingerMode(previewRingerMode)
+                                                }
                                             }
                                         }
                                     }
@@ -440,8 +449,10 @@ internal fun WidgetPreviewBanner(
                                         view.setPreviewBattery(PREVIEW_BATTERY_SAMPLES[previewBatteryIdx])
                                     kind == WidgetKind.BRIGHTNESS ->
                                         view.setBrightness(previewBrightness)
-                                    kind == WidgetKind.SOUND_MODE ->
+                                    kind == WidgetKind.SOUND_MODE -> {
                                         view.setRingerMode(previewRingerMode)
+                                        view.setDndEnabled(previewDndEnabled)
+                                    }
                                 }
                             },
                             modifier = cardMod,
@@ -508,12 +519,15 @@ internal fun WidgetPreviewBanner(
                                     RingerSelectorView(ctx).apply {
                                         setOrientation(horizontal = true)
                                         onModeChanged = { previewRingerMode = it }
+                                        onDndChanged = { previewDndEnabled = it }
                                     }
                                 },
                                 update = { selector ->
                                     val fg = if (appearance.useCustomForegroundColor) appearance.foregroundColor else null
                                     selector.setCustomForeground(fg)
+                                    selector.setPalette(settings.soundModePalette)
                                     selector.setRingerMode(previewRingerMode, animate = true)
+                                    selector.setDndEnabled(previewDndEnabled, animate = true)
                                 },
                                 modifier = Modifier.matchParentSize(),
                             )

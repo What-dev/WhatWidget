@@ -65,6 +65,8 @@ internal class RingerOverlayController(
 
     private var startRect = Rect()
     private var targetRect = Rect()
+    private val rootScreenLoc = IntArray(2)
+    private var externalGestureActive = false
 
     private val autoCollapseRunnable = Runnable { dismiss(animated = true) }
 
@@ -83,12 +85,80 @@ internal class RingerOverlayController(
         expand(anchorCard, colorId)
     }
 
+    /** Expands the selector in [direction] from a swipe gesture started on [anchorCard]. */
+    fun expandInDirection(
+        anchorCard: WhatWidgetCardView,
+        colorId: Int,
+        direction: BrightnessExpandDirection,
+    ) {
+        if (activeScrim != null) {
+            dismiss(animated = false)
+        }
+        expand(anchorCard, colorId, forcedDirection = direction, autoCollapseOnOpen = false)
+    }
+
+    fun scrubStart(rawX: Float, rawY: Float) {
+        val selector = activeSelector ?: return
+        if (isCollapsing) return
+        main.removeCallbacks(autoCollapseRunnable)
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        selector.beginExternalDrag(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat())
+    }
+
+    fun scrubCrossStart(anchorRawX: Float, anchorRawY: Float, rawX: Float, rawY: Float) {
+        val selector = activeSelector ?: return
+        if (isCollapsing) return
+        main.removeCallbacks(autoCollapseRunnable)
+        val anchorX = anchorRawX - rootScreenLoc[0] - targetRect.left
+        val anchorY = anchorRawY - rootScreenLoc[1] - targetRect.top
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        selector.beginExternalCrossDrag(
+            anchorX = anchorX,
+            anchorY = anchorY,
+            localX = localX,
+            localY = localY,
+            targetW = targetRect.width().toFloat(),
+            targetH = targetRect.height().toFloat(),
+        )
+    }
+
+    fun scrubMove(rawX: Float, rawY: Float) {
+        val selector = activeSelector ?: return
+        if (isCollapsing) return
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        selector.updateExternalDrag(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat())
+    }
+
+    fun scrubEnd(rawX: Float, rawY: Float, cancelled: Boolean) {
+        externalGestureActive = false
+        val selector = activeSelector ?: return
+        if (isCollapsing) return
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        selector.endExternalDrag(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat(), cancelled)
+    }
+
+    fun onFlickRelease() {
+        externalGestureActive = false
+        if (activeScrim != null && !isCollapsing && WhatWidgetSettings.read(preferences).soundModeAutoCollapse) {
+            scheduleAutoCollapse()
+        }
+    }
+
     fun close() {
         dismiss(animated = false)
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun expand(anchorCard: WhatWidgetCardView, colorId: Int) {
+    private fun expand(
+        anchorCard: WhatWidgetCardView,
+        colorId: Int,
+        forcedDirection: BrightnessExpandDirection? = null,
+        autoCollapseOnOpen: Boolean = true,
+    ) {
         if (!anchorCard.isAttachedToWindow || anchorCard.width <= 0 || anchorCard.height <= 0) return
         val rootView = anchorCard.rootView as? ViewGroup ?: return
         val ctx = anchorCard.context
@@ -100,22 +170,27 @@ internal class RingerOverlayController(
         anchorCard.scaleX = 1f
         anchorCard.scaleY = 1f
 
+        rootView.getLocationOnScreen(rootScreenLoc)
         val (localLeft, localTop) = computeRestingOffsetInRoot(anchorCard, rootView)
         val cardW = anchorCard.width
         val cardH = anchorCard.height
         val gapPx = (10f * density).roundToInt()
 
-        val resolvedDir = resolveDirection(
-            anchorCard = anchorCard,
-            rootView = rootView,
-            localLeft = localLeft,
-            localTop = localTop,
-            cardW = cardW,
-            cardH = cardH,
-            gapPx = gapPx,
-            density = density,
-            preference = settings.soundModeExpandDirection,
-        )
+        val resolvedDir = if (forcedDirection != null && forcedDirection != BrightnessExpandDirection.AUTO) {
+            resolveForcedDirection(forcedDirection, rootView, localLeft, localTop, cardW, cardH)
+        } else {
+            resolveDirection(
+                anchorCard = anchorCard,
+                rootView = rootView,
+                localLeft = localLeft,
+                localTop = localTop,
+                cardW = cardW,
+                cardH = cardH,
+                gapPx = gapPx,
+                density = density,
+                preference = settings.soundModeExpandDirection,
+            )
+        }
         val isHorizontal = resolvedDir == BrightnessExpandDirection.LEFT ||
             resolvedDir == BrightnessExpandDirection.RIGHT
 
@@ -266,6 +341,7 @@ internal class RingerOverlayController(
         activeBgLayer = bgLayer
         activeSelector = selector
         isCollapsing = false
+        externalGestureActive = !autoCollapseOnOpen
 
         anchorCard.alpha = 0f
         anchorCard.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -302,7 +378,7 @@ internal class RingerOverlayController(
                 override fun onAnimationEnd(animation: Animator) {
                     if (activeCard !== expandedCard || isCollapsing) return
                     applyNativeMaterial(bgLayer, appearance, colorId)
-                    if (settings.soundModeAutoCollapse) {
+                    if (settings.soundModeAutoCollapse && !externalGestureActive) {
                         scheduleAutoCollapse()
                     }
                 }
@@ -394,10 +470,50 @@ internal class RingerOverlayController(
         activeRoot = null
         activeScrim = null
         isCollapsing = false
+        externalGestureActive = false
 
         if (screenOffRegistered) {
             screenOffRegistered = false
             runCatching { hostContext.unregisterReceiver(screenOffReceiver) }
+        }
+    }
+
+    private fun resolveForcedDirection(
+        direction: BrightnessExpandDirection,
+        rootView: ViewGroup,
+        localLeft: Int,
+        localTop: Int,
+        cardW: Int,
+        cardH: Int,
+    ): BrightnessExpandDirection {
+        val minRoomY = (cardH * 0.45f).roundToInt()
+        val minRoomX = (cardW * 0.45f).roundToInt()
+        return when (direction) {
+            BrightnessExpandDirection.DOWN ->
+                if (rootView.height - (localTop + cardH) < minRoomY && localTop >= minRoomY) {
+                    BrightnessExpandDirection.UP
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.UP ->
+                if (localTop < minRoomY && rootView.height - (localTop + cardH) >= minRoomY) {
+                    BrightnessExpandDirection.DOWN
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.RIGHT ->
+                if (rootView.width - (localLeft + cardW) < minRoomX && localLeft >= minRoomX) {
+                    BrightnessExpandDirection.LEFT
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.LEFT ->
+                if (localLeft < minRoomX && rootView.width - (localLeft + cardW) >= minRoomX) {
+                    BrightnessExpandDirection.RIGHT
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.AUTO -> direction
         }
     }
 

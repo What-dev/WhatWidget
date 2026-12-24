@@ -64,6 +64,8 @@ internal class BrightnessOverlayController(
 
     private var startRect = Rect()
     private var targetRect = Rect()
+    private val rootScreenLoc = IntArray(2)
+    private var externalGestureActive = false
 
     private val autoCollapseRunnable = Runnable { dismiss(animated = true) }
 
@@ -83,12 +85,62 @@ internal class BrightnessOverlayController(
         expand(anchorCard, colorId)
     }
 
+    /** Expands the slider in [direction] from a swipe gesture started on [anchorCard]. */
+    fun expandInDirection(
+        anchorCard: WhatWidgetCardView,
+        colorId: Int,
+        direction: BrightnessExpandDirection,
+    ) {
+        if (activeScrim != null) {
+            dismiss(animated = false)
+        }
+        expand(anchorCard, colorId, forcedDirection = direction, autoCollapseOnOpen = false)
+    }
+
+    fun scrubStart(rawX: Float, rawY: Float) {
+        val slider = activeSlider ?: return
+        if (isCollapsing) return
+        main.removeCallbacks(autoCollapseRunnable)
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        slider.beginExternalScrub(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat())
+    }
+
+    fun scrubMove(rawX: Float, rawY: Float) {
+        val slider = activeSlider ?: return
+        if (isCollapsing) return
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        slider.updateExternalScrub(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat())
+    }
+
+    fun scrubEnd(rawX: Float, rawY: Float) {
+        externalGestureActive = false
+        val slider = activeSlider ?: return
+        if (isCollapsing) return
+        val localX = rawX - rootScreenLoc[0] - targetRect.left
+        val localY = rawY - rootScreenLoc[1] - targetRect.top
+        slider.endExternalScrub(localX, localY, targetRect.width().toFloat(), targetRect.height().toFloat())
+    }
+
+    fun onFlickRelease() {
+        externalGestureActive = false
+        if (activeScrim != null && !isCollapsing && WhatWidgetSettings.read(preferences).brightnessAutoCollapse) {
+            scheduleAutoCollapse()
+        }
+    }
+
     fun close() {
         dismiss(animated = false)
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun expand(anchorCard: WhatWidgetCardView, colorId: Int) {
+    private fun expand(
+        anchorCard: WhatWidgetCardView,
+        colorId: Int,
+        forcedDirection: BrightnessExpandDirection? = null,
+        autoCollapseOnOpen: Boolean = true,
+    ) {
         if (!anchorCard.isAttachedToWindow || anchorCard.width <= 0 || anchorCard.height <= 0) return
         val rootView = anchorCard.rootView as? ViewGroup ?: return
         val ctx = anchorCard.context
@@ -103,22 +155,27 @@ internal class BrightnessOverlayController(
         anchorCard.scaleX = 1f
         anchorCard.scaleY = 1f
 
+        rootView.getLocationOnScreen(rootScreenLoc)
         val (localLeft, localTop) = computeRestingOffsetInRoot(anchorCard, rootView)
         val cardW = anchorCard.width
         val cardH = anchorCard.height
         val gapPx = (10f * density).roundToInt()
 
-        val resolvedDir = resolveDirection(
-            anchorCard = anchorCard,
-            rootView = rootView,
-            localLeft = localLeft,
-            localTop = localTop,
-            cardW = cardW,
-            cardH = cardH,
-            gapPx = gapPx,
-            density = density,
-            preference = settings.brightnessExpandDirection,
-        )
+        val resolvedDir = if (forcedDirection != null && forcedDirection != BrightnessExpandDirection.AUTO) {
+            resolveForcedDirection(forcedDirection, rootView, localLeft, localTop, cardW, cardH)
+        } else {
+            resolveDirection(
+                anchorCard = anchorCard,
+                rootView = rootView,
+                localLeft = localLeft,
+                localTop = localTop,
+                cardW = cardW,
+                cardH = cardH,
+                gapPx = gapPx,
+                density = density,
+                preference = settings.brightnessExpandDirection,
+            )
+        }
         val isHorizontal = resolvedDir == BrightnessExpandDirection.LEFT ||
             resolvedDir == BrightnessExpandDirection.RIGHT
 
@@ -257,6 +314,7 @@ internal class BrightnessOverlayController(
         activeBgLayer = bgLayer
         activeSlider = slider
         isCollapsing = false
+        externalGestureActive = !autoCollapseOnOpen
 
         // Hide the underlying 1×1 card while expanded so glass layers never double-stack.
         anchorCard.alpha = 0f
@@ -296,7 +354,7 @@ internal class BrightnessOverlayController(
                 override fun onAnimationEnd(animation: Animator) {
                     if (activeCard !== expandedCard || isCollapsing) return
                     applyNativeMaterial(bgLayer, appearance, colorId)
-                    if (settings.brightnessAutoCollapse) {
+                    if (settings.brightnessAutoCollapse && !externalGestureActive) {
                         scheduleAutoCollapse()
                     }
                 }
@@ -385,6 +443,7 @@ internal class BrightnessOverlayController(
         activeRoot = null
         activeScrim = null
         isCollapsing = false
+        externalGestureActive = false
 
         if (screenOffRegistered) {
             screenOffRegistered = false
@@ -400,6 +459,45 @@ internal class BrightnessOverlayController(
      *  - Middle row -> LEFT or RIGHT (2×1) into open space without overlapping siblings
      *  - Single-row widget bar -> DOWN (into open space below, avoiding the clock) or UP if low
      */
+    private fun resolveForcedDirection(
+        direction: BrightnessExpandDirection,
+        rootView: ViewGroup,
+        localLeft: Int,
+        localTop: Int,
+        cardW: Int,
+        cardH: Int,
+    ): BrightnessExpandDirection {
+        val minRoomY = (cardH * 0.45f).roundToInt()
+        val minRoomX = (cardW * 0.45f).roundToInt()
+        return when (direction) {
+            BrightnessExpandDirection.DOWN ->
+                if (rootView.height - (localTop + cardH) < minRoomY && localTop >= minRoomY) {
+                    BrightnessExpandDirection.UP
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.UP ->
+                if (localTop < minRoomY && rootView.height - (localTop + cardH) >= minRoomY) {
+                    BrightnessExpandDirection.DOWN
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.RIGHT ->
+                if (rootView.width - (localLeft + cardW) < minRoomX && localLeft >= minRoomX) {
+                    BrightnessExpandDirection.LEFT
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.LEFT ->
+                if (localLeft < minRoomX && rootView.width - (localLeft + cardW) >= minRoomX) {
+                    BrightnessExpandDirection.RIGHT
+                } else {
+                    direction
+                }
+            BrightnessExpandDirection.AUTO -> direction
+        }
+    }
+
     private fun resolveDirection(
         anchorCard: View,
         rootView: ViewGroup,

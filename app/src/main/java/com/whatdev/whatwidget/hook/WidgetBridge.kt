@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import com.whatdev.whatwidget.BrightnessExpandDirection
 import com.whatdev.whatwidget.CardShape
 import com.whatdev.whatwidget.R
 import com.whatdev.whatwidget.WhatWidgetCardView
@@ -365,10 +366,34 @@ internal class WidgetBridge(
                     }
                 }
                 if (!isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url) {
-                    view.isClickable = true
-                    view.setOnClickListener {
-                        brightnessOverlay?.toggle(view, colorId)
-                    }
+                    ExpandableCardSwipeHelper.attach(
+                        card = view,
+                        callbacks = object : ExpandableCardSwipeHelper.Callbacks {
+                            override fun onTap() {
+                                brightnessOverlay?.toggle(view, colorId)
+                            }
+
+                            override fun onSwipeExpand(direction: BrightnessExpandDirection) {
+                                brightnessOverlay?.expandInDirection(view, colorId, direction)
+                            }
+
+                            override fun onScrubStart(rawX: Float, rawY: Float) {
+                                brightnessOverlay?.scrubStart(rawX, rawY)
+                            }
+
+                            override fun onScrubMove(rawX: Float, rawY: Float) {
+                                brightnessOverlay?.scrubMove(rawX, rawY)
+                            }
+
+                            override fun onScrubEnd(rawX: Float, rawY: Float, cancelled: Boolean) {
+                                brightnessOverlay?.scrubEnd(rawX, rawY)
+                            }
+
+                            override fun onFlickRelease() {
+                                brightnessOverlay?.onFlickRelease()
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -391,10 +416,44 @@ internal class WidgetBridge(
                     }
                 }
                 if (!isAod && cardId > WhatWidgetSpec.BASE_CARD_ID && url == kind.url) {
-                    view.isClickable = true
-                    view.setOnClickListener {
-                        ringerOverlay?.toggle(view, colorId)
-                    }
+                    ExpandableCardSwipeHelper.attach(
+                        card = view,
+                        enableCrossAxisTurn = true,
+                        callbacks = object : ExpandableCardSwipeHelper.Callbacks {
+                            override fun onTap() {
+                                ringerOverlay?.toggle(view, colorId)
+                            }
+
+                            override fun onSwipeExpand(direction: BrightnessExpandDirection) {
+                                ringerOverlay?.expandInDirection(view, colorId, direction)
+                            }
+
+                            override fun onScrubStart(rawX: Float, rawY: Float) {
+                                ringerOverlay?.scrubStart(rawX, rawY)
+                            }
+
+                            override fun onCrossTurnStart(
+                                anchorRawX: Float,
+                                anchorRawY: Float,
+                                curRawX: Float,
+                                curRawY: Float,
+                            ) {
+                                ringerOverlay?.scrubCrossStart(anchorRawX, anchorRawY, curRawX, curRawY)
+                            }
+
+                            override fun onScrubMove(rawX: Float, rawY: Float) {
+                                ringerOverlay?.scrubMove(rawX, rawY)
+                            }
+
+                            override fun onScrubEnd(rawX: Float, rawY: Float, cancelled: Boolean) {
+                                ringerOverlay?.scrubEnd(rawX, rawY, cancelled)
+                            }
+
+                            override fun onFlickRelease() {
+                                ringerOverlay?.onFlickRelease()
+                            }
+                        },
+                    )
                 }
             }
         }

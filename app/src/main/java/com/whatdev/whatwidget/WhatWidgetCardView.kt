@@ -686,7 +686,7 @@ class WhatWidgetCardView(
         }
         if (!isAttachedToWindow) return
 
-        val target = materialLayer ?: View(context).also { layer ->
+        val target = materialLayer ?: FrameLayout(context).also { layer ->
             layer.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             layer.addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
                 if ((r - l != oldR - oldL || b - t != oldB - oldT) && v === materialLayer && isAttachedToWindow) {
@@ -4743,29 +4743,64 @@ internal class BrightnessSliderView(
         return if (lum > 0.55f) 0xD91A1A1A.toInt() else Color.WHITE
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val w = width.toFloat()
-        val h = height.toFloat()
+    private fun fractionFor(x: Float, y: Float, w: Float, h: Float): Float {
         val shortSide = min(w, h)
-        if (shortSide <= 0f) return false
+        if (shortSide <= 0f) return brightness
         val pad = shortSide * 0.155f
         val left = pad
         val top = pad
         val right = (w - pad).coerceAtLeast(left + 1f)
         val bottom = (h - pad).coerceAtLeast(top + 1f)
-
-        fun fractionFor(ev: MotionEvent): Float = if (isHorizontal) {
-            ((ev.x - left) / (right - left)).coerceIn(0f, 1f)
+        return if (isHorizontal) {
+            ((x - left) / (right - left)).coerceIn(0f, 1f)
         } else {
-            ((bottom - ev.y) / (bottom - top)).coerceIn(0f, 1f)
+            ((bottom - y) / (bottom - top)).coerceIn(0f, 1f)
         }
+    }
+
+    /** Begins live scrubbing from a drag-and-hold gesture that started on the collapsed 1×1 card. */
+    fun beginExternalScrub(localX: Float, localY: Float, targetW: Float, targetH: Float) {
+        onDragStart?.invoke()
+        val next = fractionFor(localX, localY, targetW, targetH)
+        brightness = next
+        atBoundary = boundaryOf(next)
+        invalidate()
+        onBrightnessDrag?.invoke(next)
+    }
+
+    /** Updates live scrubbing from a drag-and-hold gesture using target-rect local coordinates. */
+    fun updateExternalScrub(localX: Float, localY: Float, targetW: Float, targetH: Float) {
+        val next = fractionFor(localX, localY, targetW, targetH)
+        val nextBound = boundaryOf(next)
+        if (nextBound != 0 && nextBound != atBoundary) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
+        atBoundary = nextBound
+        brightness = next
+        invalidate()
+        onBrightnessDrag?.invoke(next)
+    }
+
+    /** Commits live scrubbing when the drag-and-hold finger lifts. */
+    fun endExternalScrub(localX: Float, localY: Float, targetW: Float, targetH: Float) {
+        val next = fractionFor(localX, localY, targetW, targetH)
+        brightness = next
+        atBoundary = 0
+        invalidate()
+        onBrightnessCommit?.invoke(next)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (min(w, h) <= 0f) return false
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onDragStart?.invoke()
-                val next = fractionFor(event)
+                val next = fractionFor(event.x, event.y, w, h)
                 brightness = next
                 atBoundary = boundaryOf(next)
                 invalidate()
@@ -4775,7 +4810,7 @@ internal class BrightnessSliderView(
 
             MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val next = fractionFor(event)
+                val next = fractionFor(event.x, event.y, w, h)
                 val nextBound = boundaryOf(next)
                 if (nextBound != 0 && nextBound != atBoundary) {
                     performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -4791,7 +4826,7 @@ internal class BrightnessSliderView(
             MotionEvent.ACTION_CANCEL,
                 -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
-                val next = fractionFor(event)
+                val next = fractionFor(event.x, event.y, w, h)
                 brightness = next
                 atBoundary = 0
                 invalidate()
@@ -5253,6 +5288,10 @@ internal class RingerSelectorView(
     private var dragAxis = DragAxis.NONE
     private var downX = 0f
     private var downY = 0f
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+    private var crossPivot = 0f
+    private var primaryPivot = 0f
     private var downPos = 0f
     private var lastTouchPos = 0f
     private var lastDetent = 0
@@ -5693,10 +5732,47 @@ internal class RingerSelectorView(
         canvas.restoreToCount(saveOuter)
     }
 
+    /** Begins live dragging from a drag-and-hold gesture that started on the collapsed 1×1 card. */
+    fun beginExternalDrag(localX: Float, localY: Float, targetW: Float, targetH: Float) {
+        handleTouch(MotionEvent.ACTION_DOWN, localX, localY, targetW, targetH)
+        if (!dndEnabled) {
+            hasDragged = true
+            dragAxis = DragAxis.PRIMARY
+            handleTouch(MotionEvent.ACTION_MOVE, localX, localY, targetW, targetH)
+        }
+    }
+
+    /** Begins a fluid cross-axis turn (e.g. pull down then curve sideways for DND) without altering ringer mode. */
+    fun beginExternalCrossDrag(
+        anchorX: Float,
+        anchorY: Float,
+        localX: Float,
+        localY: Float,
+        targetW: Float,
+        targetH: Float,
+    ) {
+        handleTouch(MotionEvent.ACTION_DOWN, anchorX, anchorY, targetW, targetH)
+        handleTouch(MotionEvent.ACTION_MOVE, localX, localY, targetW, targetH)
+    }
+
+    /** Updates live dragging from a drag-and-hold gesture using target-rect local coordinates. */
+    fun updateExternalDrag(localX: Float, localY: Float, targetW: Float, targetH: Float) {
+        handleTouch(MotionEvent.ACTION_MOVE, localX, localY, targetW, targetH)
+    }
+
+    /** Finishes live dragging when the drag-and-hold finger lifts or cancels. */
+    fun endExternalDrag(localX: Float, localY: Float, targetW: Float, targetH: Float, cancelled: Boolean) {
+        val action = if (cancelled) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+        handleTouch(action, localX, localY, targetW, targetH)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val handled = handleTouch(event.actionMasked, event.x, event.y, width.toFloat(), height.toFloat())
+        return if (handled) true else super.onTouchEvent(event)
+    }
+
+    private fun handleTouch(actionMasked: Int, x: Float, y: Float, w: Float, h: Float): Boolean {
         val shortSide = min(w, h)
         if (shortSide <= 0f) return false
 
@@ -5709,8 +5785,8 @@ internal class RingerSelectorView(
         val slotLen = span / 3f
         val slop = shortSide * 0.055f
 
-        fun rawPosAt(ev: MotionEvent): Float {
-            val coord = if (isHorizontal) ev.x - (inset + innerPad) else ev.y - (inset + innerPad)
+        fun rawPosAt(px: Float, py: Float): Float {
+            val coord = if (isHorizontal) px - (inset + innerPad) else py - (inset + innerPad)
             return ((coord / slotLen) - 0.5f)
         }
 
@@ -5730,7 +5806,7 @@ internal class RingerSelectorView(
             }
         }
 
-        when (event.actionMasked) {
+        when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onInteractionStart?.invoke()
@@ -5741,10 +5817,14 @@ internal class RingerSelectorView(
                 dragAxis = DragAxis.NONE
                 pullDismissArmed = false
                 dndThresholdCrossed = false
-                downX = event.x
-                downY = event.y
+                downX = x
+                downY = y
+                lastMoveX = x
+                lastMoveY = y
+                crossPivot = if (isHorizontal) y else x
+                primaryPivot = if (isHorizontal) x else y
                 downPos = thumbPos
-                lastTouchPos = rawPosAt(event)
+                lastTouchPos = rawPosAt(x, y)
                 lastDetent = thumbPos.roundToInt().coerceIn(0, 2)
                 if (!dndEnabled) {
                     animateLiftTo(1f)
@@ -5755,8 +5835,8 @@ internal class RingerSelectorView(
             MotionEvent.ACTION_MOVE -> {
                 if (!isDragging) return false
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val primaryDelta = if (isHorizontal) event.x - downX else event.y - downY
-                val crossDelta = if (isHorizontal) event.y - downY else event.x - downX
+                val primaryDelta = if (isHorizontal) x - downX else y - downY
+                val crossDelta = if (isHorizontal) y - downY else x - downX
 
                 if (dragAxis == DragAxis.NONE) {
                     if (abs(primaryDelta) > slop || abs(crossDelta) > slop) {
@@ -5773,27 +5853,81 @@ internal class RingerSelectorView(
                     }
                 }
 
+                val deltaPrimary = if (isHorizontal) x - lastMoveX else y - lastMoveY
+                val deltaCross = if (isHorizontal) y - lastMoveY else x - lastMoveX
+                val stepPrimary = abs(deltaPrimary)
+                val stepCross = abs(deltaCross)
+                val curPrimary = if (isHorizontal) x else y
+                val curCross = if (isHorizontal) y else x
+                lastMoveX = x
+                lastMoveY = y
+
+                // Bidirectional fluid axis switching without lifting:
+                // 1) PRIMARY -> CROSS: curve sideways to pull or peel the DND cover.
+                if (dragAxis == DragAxis.PRIMARY) {
+                    if (stepPrimary > stepCross * 1.15f) {
+                        crossPivot = curCross
+                    }
+                    val crossShift = curCross - crossPivot
+                    if (abs(crossShift) >= shortSide * 0.20f && stepCross >= stepPrimary * 0.85f) {
+                        dragAxis = DragAxis.CROSS
+                        dndCoverAnimator?.cancel()
+                        dndSwipeDir = if (crossShift >= 0f) 1 else -1
+                        dndPeeling = dndEnabled
+                        dndThresholdCrossed = false
+                        primaryPivot = curPrimary
+                        pullDismissArmed = false
+                        animateLiftTo(0f)
+                        onRubberBandChange?.invoke(0f, 0f)
+                        if (!dndEnabled) {
+                            animateSnapTo(selectedMode.index.toFloat())
+                        }
+                        // Seed initial progress smoothly from the turn displacement.
+                        val seedFrac = (abs(crossShift) / crossSpan).coerceIn(0f, 1f)
+                        dndCoverProgress = if (dndPeeling) (1f - seedFrac).coerceIn(0f, 1f) else seedFrac
+                    }
+                } else if (dragAxis == DragAxis.CROSS) {
+                    // 2) CROSS -> PRIMARY: once the DND cover is pulled back off (<= 15%) or an
+                    //    uncommitted partial pull (< 45%) turns along the slider, seamlessly resume sliding.
+                    if (stepCross > stepPrimary * 1.15f) {
+                        primaryPivot = curPrimary
+                    }
+                    val primaryShift = curPrimary - primaryPivot
+                    val canReturnToSlider = dndCoverProgress <= 0.15f || (!dndPeeling && dndCoverProgress < 0.45f)
+                    if (canReturnToSlider &&
+                        abs(primaryShift) >= shortSide * 0.18f &&
+                        stepPrimary >= stepCross * 0.85f
+                    ) {
+                        if (dndEnabled) {
+                            dndEnabled = false
+                            onDndChanged?.invoke(false)
+                        }
+                        dndPeeling = false
+                        animateDndCoverTo(0f)
+                        dragAxis = DragAxis.PRIMARY
+                        snapAnimator?.cancel()
+                        crossPivot = curCross
+                        lastTouchPos = rawPosAt(x, y)
+                        lastDetent = selectedMode.index
+                        animateLiftTo(1f)
+                    }
+                }
+
                 when (dragAxis) {
                     DragAxis.NONE -> Unit
 
                     DragAxis.CROSS -> {
+                        // Incremental cross-axis tracking: zero dead-zone when reversing after overshoot.
+                        val signedStep = deltaCross * dndSwipeDir
                         if (!dndPeeling) {
-                            if (abs(crossDelta) > slop * 0.4f) {
-                                dndSwipeDir = if (crossDelta >= 0f) 1 else -1
-                            }
-                            val progress = (abs(crossDelta) / crossSpan).coerceIn(0f, 1f)
-                            dndCoverProgress = progress
-                            val crossed = progress >= 0.45f
+                            dndCoverProgress = (dndCoverProgress + signedStep / crossSpan).coerceIn(0f, 1f)
+                            val crossed = dndCoverProgress >= 0.45f
                             if (crossed != dndThresholdCrossed) {
                                 dndThresholdCrossed = crossed
                                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                         } else {
-                            if (abs(crossDelta) > slop * 0.4f) {
-                                dndSwipeDir = if (crossDelta >= 0f) 1 else -1
-                            }
-                            val peelFrac = (abs(crossDelta) / crossSpan).coerceIn(0f, 1f)
-                            dndCoverProgress = (1f - peelFrac).coerceIn(0f, 1f)
+                            dndCoverProgress = (dndCoverProgress - signedStep / crossSpan).coerceIn(0f, 1f)
                             val crossed = dndCoverProgress <= 0.55f
                             if (crossed != dndThresholdCrossed) {
                                 dndThresholdCrossed = crossed
@@ -5816,7 +5950,7 @@ internal class RingerSelectorView(
                             pullDismissArmed = armed
                             onRubberBandChange?.invoke(band, abs(band))
                         } else {
-                            val currentRaw = rawPosAt(event)
+                            val currentRaw = rawPosAt(x, y)
                             val velocityPull = ((currentRaw - lastTouchPos) * 2.8f).coerceIn(-0.6f, 0.6f)
                             lastTouchPos = currentRaw
 
@@ -5861,7 +5995,7 @@ internal class RingerSelectorView(
                 isDragging = false
                 val axis = dragAxis
                 dragAxis = DragAxis.NONE
-                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                val cancelled = actionMasked == MotionEvent.ACTION_CANCEL
                 val shouldDismiss = !cancelled &&
                     hasDragged &&
                     pullDismissArmed &&
@@ -5902,7 +6036,7 @@ internal class RingerSelectorView(
                 }
 
                 val targetIdx = if (!hasDragged) {
-                    rawPosAt(event).roundToInt().coerceIn(0, 2)
+                    rawPosAt(x, y).roundToInt().coerceIn(0, 2)
                 } else {
                     thumbPos.roundToInt().coerceIn(0, 2)
                 }
@@ -5927,7 +6061,7 @@ internal class RingerSelectorView(
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        return false
     }
 
     private fun animateDndCoverTo(target: Float) {

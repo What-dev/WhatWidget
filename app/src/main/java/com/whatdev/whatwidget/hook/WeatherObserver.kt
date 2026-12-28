@@ -68,7 +68,9 @@ internal class WeatherObserver(
             registered = runCatching {
                 val cr = context.contentResolver
                 cr.registerContentObserver(URI_WEATHER_INFO, true, observer)
+                cr.registerContentObserver(URI_ATTENT_CITY, true, observer)
                 cr.registerContentObserver(URI_RESIDENT_CITY, true, observer)
+                runCatching { cr.registerContentObserver(URI_LOCATION_CALLBACK, true, observer) }
             }.onFailure {
                 module.log(Log.WARN, TAG, "Could not observe ColorOS weather provider", it)
             }.isSuccess
@@ -100,10 +102,25 @@ internal class WeatherObserver(
     }
 
     private fun queryWeather(): WeatherSnapshot? = runCatching {
-        val cr = context.contentResolver
         val activeCity = queryActiveCity()
         val activeCityId = activeCity?.cityId
 
+        if (activeCityId != null) {
+            queryWeatherRow(activeCityId, activeCity)?.let { return@runCatching it }
+        }
+        // Fallback to resident (home) city if the located city has no weather row yet,
+        // and finally to the most recent weather_index = 0 row.
+        val resident = queryResidentCity()
+        if (resident?.cityId != null && resident.cityId != activeCityId) {
+            queryWeatherRow(resident.cityId, resident)?.let { return@runCatching it }
+        }
+        queryWeatherRow(cityId = null, activeCity = activeCity ?: resident)
+    }.onFailure {
+        module.log(Log.WARN, TAG, "Could not query ColorOS weather provider", it)
+    }.getOrNull()
+
+    private fun queryWeatherRow(cityId: Int?, activeCity: ActiveCity?): WeatherSnapshot? {
+        val cr = context.contentResolver
         val projection = arrayOf(
             "city_id",
             "current_temp",
@@ -118,12 +135,12 @@ internal class WeatherObserver(
             "date",
         )
 
-        val selection = if (activeCityId != null) {
+        val selection = if (cityId != null) {
             "city_id = ? AND weather_index = 0"
         } else {
             "weather_index = 0"
         }
-        val selectionArgs = activeCityId?.let { arrayOf(it.toString()) }
+        val selectionArgs = cityId?.let { arrayOf(it.toString()) }
 
         var best: WeatherSnapshot? = null
         var bestDate = Long.MIN_VALUE
@@ -143,7 +160,7 @@ internal class WeatherObserver(
             while (cursor.moveToNext()) {
                 if (currentIdx < 0 || cursor.isNull(currentIdx)) continue
                 val date = if (dateIdx >= 0 && !cursor.isNull(dateIdx)) cursor.getLong(dateIdx) else 0L
-                if (activeCityId == null && date < bestDate) continue
+                if (cityId == null && date < bestDate) continue
 
                 val currentTemp = cursor.getInt(currentIdx)
                 val dayTemp = if (dayIdx >= 0 && !cursor.isNull(dayIdx)) cursor.getInt(dayIdx) else currentTemp
@@ -181,13 +198,11 @@ internal class WeatherObserver(
                     latitude = activeCity?.latitude,
                     longitude = activeCity?.longitude,
                 )
-                if (activeCityId != null) break
+                if (cityId != null) break
             }
         }
-        best
-    }.onFailure {
-        module.log(Log.WARN, TAG, "Could not query ColorOS weather provider", it)
-    }.getOrNull()
+        return best
+    }
 
     private data class ActiveCity(
         val cityId: Int?,
@@ -195,7 +210,43 @@ internal class WeatherObserver(
         val longitude: Double?,
     )
 
-    private fun queryActiveCity(): ActiveCity? = runCatching {
+    private fun queryActiveCity(): ActiveCity? {
+        // 1. Prefer the active GPS-located city in `attent_city` (`location = 1`), where `_id`
+        //    is the foreign key matching `oplus_weather_info.city_id`.
+        queryAttentCity(selection = "location = ?", selectionArgs = arrayOf("1"))?.let { return it }
+        // 2. Fallback to the primary (first-sorted) city in `attent_city` if GPS location is off.
+        queryAttentCity(selection = null, selectionArgs = null, sortOrder = "sort ASC")?.let { return it }
+        // 3. Final fallback to `resident_city` (home city, keyed by `city_id`, e.g. -10000).
+        return queryResidentCity()
+    }
+
+    private fun queryAttentCity(
+        selection: String?,
+        selectionArgs: Array<String>?,
+        sortOrder: String? = null,
+    ): ActiveCity? = runCatching {
+        context.contentResolver.query(
+            URI_ATTENT_CITY,
+            arrayOf("_id", "latitude", "longitude"),
+            selection,
+            selectionArgs,
+            sortOrder,
+        )?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val idIdx = cursor.getColumnIndex("_id")
+            val latIdx = cursor.getColumnIndex("latitude")
+            val lonIdx = cursor.getColumnIndex("longitude")
+            val cityId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getInt(idIdx) else null
+            val rawLat =
+                if (latIdx >= 0 && !cursor.isNull(latIdx)) normalizeCoord(cursor.getDouble(latIdx), 90.0) else null
+            val rawLon =
+                if (lonIdx >= 0 && !cursor.isNull(lonIdx)) normalizeCoord(cursor.getDouble(lonIdx), 180.0) else null
+            val hasCoords = rawLat != null && rawLon != null && (rawLat != 0.0 || rawLon != 0.0)
+            ActiveCity(cityId, if (hasCoords) rawLat else null, if (hasCoords) rawLon else null)
+        }
+    }.getOrNull()
+
+    private fun queryResidentCity(): ActiveCity? = runCatching {
         context.contentResolver.query(
             URI_RESIDENT_CITY,
             arrayOf("city_id", "latitude", "longitude"),
@@ -208,11 +259,12 @@ internal class WeatherObserver(
             val latIdx = cursor.getColumnIndex("latitude")
             val lonIdx = cursor.getColumnIndex("longitude")
             val cityId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getInt(idIdx) else null
-            val lat =
+            val rawLat =
                 if (latIdx >= 0 && !cursor.isNull(latIdx)) normalizeCoord(cursor.getDouble(latIdx), 90.0) else null
-            val lon =
+            val rawLon =
                 if (lonIdx >= 0 && !cursor.isNull(lonIdx)) normalizeCoord(cursor.getDouble(lonIdx), 180.0) else null
-            ActiveCity(cityId, lat, lon)
+            val hasCoords = rawLat != null && rawLon != null && (rawLat != 0.0 || rawLon != 0.0)
+            ActiveCity(cityId, if (hasCoords) rawLat else null, if (hasCoords) rawLon else null)
         }
     }.getOrNull()
 
@@ -230,8 +282,12 @@ internal class WeatherObserver(
     companion object {
         private val URI_WEATHER_INFO: Uri =
             Uri.parse("content://com.oplusos.weather.service.provider.data/oplus_weather_info")
+        private val URI_ATTENT_CITY: Uri =
+            Uri.parse("content://com.oplusos.weather.service.provider.data/attent_city")
         private val URI_RESIDENT_CITY: Uri =
             Uri.parse("content://com.oplusos.weather.service.provider.data/resident_city")
+        private val URI_LOCATION_CALLBACK: Uri =
+            Uri.parse("content://com.oplus.weather.provider.locationCallBack")
 
         internal val WEATHER_PACKAGES = arrayOf(
             "net.oneplus.weather",
